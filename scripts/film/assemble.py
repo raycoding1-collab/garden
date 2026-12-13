@@ -12,6 +12,9 @@ W, H, FPS = 1920, 1080, 30
 D = json.load(open(track))
 shots = D['timeline']['shots']
 DUR = D['timeline']['duration']
+if '--upto' in args:        # test assembly of the first N shots
+    shots = shots[:int(args[args.index('--upto') + 1])]
+    DUR = shots[-1]['start'] + shots[-1]['dur']
 os.makedirs(out, exist_ok=True)
 FONT = '/usr/share/fonts/opentype/inter/'
 
@@ -89,9 +92,11 @@ graph = ';'.join(parts)
 open(f'{out}/graph.txt', 'w').write(graph)
 
 master = f'{out}/lumen-grove-master.mov'
-cmd = ['ffmpeg', '-y', '-hide_banner', '-loglevel', 'warning', *inputs, '-i', wav, '-filter_complex', graph.replace('format=yuv420p[vout]', 'format=yuv422p10le[vout]'),
+cmd = ['ffmpeg', '-y', '-hide_banner', '-loglevel', 'warning', *inputs, '-t', f'{DUR:.4f}', '-i', wav, '-filter_complex', graph.replace('format=yuv420p[vout]', 'format=yuv422p10le[vout]'),
        '-map', '[vout]', '-map', f'{nS + 2}:a', '-c:v', 'prores_ks', '-profile:v', '3', '-c:a', 'pcm_s24le', '-r', str(FPS), master]
 print('master...'); subprocess.run(cmd, check=True)
+if '--master-only' in args:
+    raise SystemExit(0)
 # web: H.264 High from the master; CRF 16, or 2-pass to fit the size budget
 web = f'{out}/lumen-grove-1080p.mp4'
 x264 = ['-c:v', 'libx264', '-profile:v', 'high', '-level', '4.2', '-pix_fmt', 'yuv420p', '-preset', 'slow', '-tune', 'film',
