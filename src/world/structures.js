@@ -819,7 +819,7 @@ export function buildExterior() {
 			const a = i / nL * 6.283 + r2.next();
 			const rr = i === 0 ? 0 : 0.42 + r2.next() * 0.2;
 			const s = i === 0 ? 0.85 : 0.5 + r2.next() * 0.22;
-			const lg = new THREE.IcosahedronGeometry( s, 3 );
+			const lg = new THREE.IcosahedronGeometry( s, 4 );
 			lg.translate( Math.cos( a ) * rr, ( i === 0 ? 0.1 : - 0.05 + r2.next() * 0.35 ), Math.sin( a ) * rr );
 			lobes.push( lg.deleteAttribute( 'uv' ) );
 
@@ -831,7 +831,10 @@ export function buildExterior() {
 		for ( let i = 0; i < p.count; i ++ ) {
 
 			v.fromBufferAttribute( p, i );
-			const k = 1 + 0.12 * noise3( v.x * 2.2 + seed, v.y * 2.2, v.z * 2.2 ) + 0.06 * noise3( v.x * 6, v.y * 6, v.z * 6 + seed );
+			// clumped foliage masses: ridged bumps over the lobes
+			const c1 = 1 - Math.abs( noise3( v.x * 3.4 + seed, v.y * 3.4, v.z * 3.4 ) );
+			const c2 = 1 - Math.abs( noise3( v.x * 7.5, v.y * 7.5 + seed, v.z * 7.5 ) );
+			const k = 1 + 0.1 * noise3( v.x * 2.2 + seed, v.y * 2.2, v.z * 2.2 ) + 0.11 * c1 * c1 + 0.045 * c2 * c2 - 0.08;
 			v.multiplyScalar( k );
 			if ( v.y < - 0.25 ) v.y = - 0.25 + ( v.y + 0.25 ) * 0.45;
 			p.setXYZ( i, v.x, v.y, v.z );
@@ -859,13 +862,13 @@ export function buildExterior() {
 				${GLSL_BUMP}` )
 			.replace( '#include <map_fragment>', /* glsl */`
 				#include <map_fragment>
-				float l1 = vnoise3( vWP2 * 1.6 ), l2 = vnoise3( vWP2 * 4.5 + 3.0 );
-				float leafy = l1 * 0.6 + l2 * 0.4;
+				float l1 = vnoise3( vWP2 * 1.6 ), l2 = vnoise3( vWP2 * 4.5 + 3.0 ), l3 = vnoise3( vWP2 * 11.0 + 7.0 );
+				float leafy = l1 * 0.5 + l2 * 0.32 + l3 * 0.18;
 				// self-shadowing: darker low in the crown and in the leaf clumps' hollows
 				float ao = mix( 0.35, 1.0, smoothstep( - 0.35, 0.75, vOP.y ) ) * ( 0.6 + 0.4 * smoothstep( 0.25, 0.7, leafy ) );
-				diffuseColor.rgb *= ao * ( 0.85 + 0.35 * l2 );
+				diffuseColor.rgb *= ao * ( 0.75 + 0.35 * l2 + 0.2 * l3 );
 				diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.35, 1.2, 0.7 ), smoothstep( 0.72, 0.9, l1 ) * 0.5 );
-				cH = leafy * 0.35;` )
+				cH = leafy * 0.32 + l3 * 0.06;` )
 			.replace( '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 				normal = perturbNormalH( - vViewPosition, normal, cH );` );
 
