@@ -20,9 +20,9 @@ export const TIMES = {
 	},
 	golden: {
 		label: 'Golden hour', elev: 27, azim: 205,
-		sunColor: '#ffc787', sunInt: 8.0, turb: 4.2, rayleigh: 1.9, mieC: 0.0055, mieG: 0.88, skyGain: 1.6,
-		hemiSky: '#a9bad6', hemiGround: '#2a361d', hemiInt: 0.38, envInt: 0.95,
-		exposure: 0.9, fog: 0.0026, fogAmb: '#8794a6', mist: 0.03, vol: 1.15, night: 0,
+		sunColor: '#ffc787', sunInt: 9.0, turb: 4.2, rayleigh: 1.9, mieC: 0.0055, mieG: 0.88, skyGain: 1.1,
+		hemiSky: '#a9bad6', hemiGround: '#2a361d', hemiInt: 0.2, envInt: 0.85,
+		exposure: 1.0, fog: 0.0026, fogAmb: '#8794a6', mist: 0.03, vol: 1.15, night: 0,
 		clouds: 0.34, grade: { sat: 1.07, warm: 0.04 }
 	},
 	night: {

@@ -362,27 +362,38 @@ function makeTerrainMaterial( pathTex ) {
 				// stratified rock on terrace risers
 				float strata = sin( vWPos.y * 6.0 + fbm3( wp * 0.6 ) * 5.0 ) * 0.5 + 0.5;
 				vec3 rock = mix( vec3( 0.13, 0.12, 0.11 ), vec3( 0.32, 0.30, 0.27 ), strata * 0.55 + n2 * 0.45 );
-				rock = mix( rock, moss * 0.95, smoothstep( 0.55, 0.85, n3 * 0.6 + n1 * 0.6 ) * 0.55 );
+				rock = mix( rock, moss * 0.9, smoothstep( 0.35, 0.75, n3 * 0.5 + n1 * 0.7 ) * 0.85 );
 				float rockAmt = smoothstep( 0.42, 0.62, slope );
+				// living green wall on the terrace faces: overlapping leaf cells
+				float gwMask = smoothstep( - 13.0, - 19.0, vWPos.z ) * smoothstep( 0.8, 2.2, vWPos.y ) * smoothstep( 0.25, 0.55, fbm3( wp * 0.15 + vWPos.y * 0.07 ) + 0.25 );
+				vec2 gq = vec2( vWPos.x * 0.8 + vWPos.z * 0.6, vWPos.y * 1.25 );
+				vec2 vc = voronoi2( gq * 3.2 );
+				vec2 vc2 = voronoi2( gq * 7.5 + 3.7 );
+				float leafT = vc.y * 0.6 + vc2.y * 0.4;
+				vec3 gw = mix( vec3( 0.03, 0.075, 0.02 ), vec3( 0.13, 0.22, 0.05 ), leafT );
+				gw = mix( gw, vec3( 0.2, 0.26, 0.07 ), step( 0.93, vc2.y ) * 0.6 );
+				gw *= 0.55 + 0.45 * smoothstep( 0.75, 0.15, vc.x );
+				gw *= 0.75 + 0.25 * smoothstep( 0.8, 0.2, vc2.x );
+				rock = mix( rock, gw, gwMask );
 				vec3 col = mix( bed, rock, rockAmt );
 				tRough = mix( 0.96, 0.8, rockAmt );
-				tBump = mix( n3 * 0.015, ( fbm3( wp * 2.2 + vWPos.y ) * 0.09 + strata * 0.05 ), rockAmt );
+				tBump = mix( n3 * 0.015, mix( fbm3( wp * 2.2 + vWPos.y ) * 0.09 + strata * 0.05, ( 1.0 - vc.x ) * 0.07 + ( 1.0 - vc2.x ) * 0.03, gwMask ), rockAmt );
 				// paths: pale terrazzo with seams
 				vec2 tl = wp / vec2( 1.8, 0.9 );
 				tl.x += floor( tl.y ) * 0.5;
 				vec2 tf = abs( fract( tl ) - 0.5 );
 				float seam = smoothstep( 0.482, 0.496, max( tf.x * 1.0, tf.y ) );
 				float sp = hash12( floor( wp * 70.0 ) );
-				vec3 stone = vec3( 0.44, 0.43, 0.405 ) * ( 0.94 + 0.1 * n2 );
-				stone = mix( stone, vec3( 0.35, 0.34, 0.33 ), step( 0.965, sp ) );
-				stone = mix( stone, vec3( 0.62, 0.6, 0.56 ), step( 0.93, sp ) * step( sp, 0.965 ) );
+				vec3 stone = vec3( 0.22, 0.205, 0.185 ) * ( 0.94 + 0.1 * n2 );
+				stone = mix( stone, vec3( 0.1, 0.1, 0.095 ), step( 0.965, sp ) );
+				stone = mix( stone, vec3( 0.55, 0.54, 0.5 ), step( 0.93, sp ) * step( sp, 0.965 ) );
 				stone *= 1.0 - seam * 0.4;
 				float pAmt = smoothstep( 0.4, 0.62, pm ) * ( 1.0 - rockAmt );
 				// curb line along path edges
 				float curb = smoothstep( 0.22, 0.32, pm ) * ( 1.0 - smoothstep( 0.32, 0.42, pm ) ) * ( 1.0 - rockAmt );
 				col = mix( col, stone, pAmt );
-				col = mix( col, vec3( 0.55, 0.54, 0.51 ), curb * 0.9 );
-				tRough = mix( tRough, 0.42, max( pAmt, curb ) );
+				col = mix( col, vec3( 0.5, 0.49, 0.46 ), curb * 0.9 );
+				tRough = mix( tRough, 0.55, max( pAmt, curb ) );
 				tBump = mix( tBump, - seam * 0.004, pAmt );
 				// lagoon basin: dark slate, wet shore
 				float uw = smoothstep( ${( LAGOON.level + 0.06 ).toFixed( 3 )}, ${( LAGOON.level - 0.35 ).toFixed( 3 )}, vWPos.y );

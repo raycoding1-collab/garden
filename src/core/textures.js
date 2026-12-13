@@ -495,7 +495,7 @@ export function alocasiaTextures( seed = 41 ) {
 // ---------------------------------------------------------------------------
 // Leaf cluster card 512x512 (used by tree canopies / shrubs)
 // ---------------------------------------------------------------------------
-export function leafClusterTexture( seed = 51, { hue = 105, sat = 45, lum = 26, spread = 1, flowers = null, leafLen = 1 } = {} ) {
+export function leafClusterTexture( seed = 51, { hue = 105, sat = 45, lum = 26, spread = 1, flowers = null, leafLen = 1, wide = 1, twigLum = 22 } = {} ) {
 
 	const S = 512;
 	const [ c, ctx ] = cv( S, S );
@@ -513,7 +513,7 @@ export function leafClusterTexture( seed = 51, { hue = 105, sat = 45, lum = 26, 
 
 		const steps = 9;
 		let x = tw.x, y = tw.y, a = tw.a;
-		ctx.strokeStyle = hsl( 30, 25, 22 ); ctx.lineWidth = 3;
+		ctx.strokeStyle = hsl( 30, 25, twigLum ); ctx.lineWidth = 3;
 		for ( let s = 0; s < steps; s ++ ) {
 
 			const nx = x + Math.cos( a ) * tw.len / steps, ny = y + Math.sin( a ) * tw.len / steps;
@@ -525,7 +525,7 @@ export function leafClusterTexture( seed = 51, { hue = 105, sat = 45, lum = 26, 
 
 					const la = a + side * ( 0.6 + rng.next() * 0.5 );
 					const L = ( 62 + rng.next() * 40 ) * leafLen * ( 1 - s / steps * 0.35 );
-					leaves.push( [ x, y, x + Math.cos( la ) * L, y + Math.sin( la ) * L, L * ( 0.38 + rng.next() * 0.1 ), side * L * 0.08 ] );
+					leaves.push( [ x, y, x + Math.cos( la ) * L, y + Math.sin( la ) * L, L * ( 0.38 + rng.next() * 0.1 ) * wide, side * L * 0.08 ] );
 
 				}
 
@@ -533,7 +533,7 @@ export function leafClusterTexture( seed = 51, { hue = 105, sat = 45, lum = 26, 
 
 		}
 
-		leaves.push( [ x, y, x + Math.cos( a ) * 70 * leafLen, y + Math.sin( a ) * 70 * leafLen, 28 * leafLen, 0 ] );
+		leaves.push( [ x, y, x + Math.cos( a ) * 70 * leafLen, y + Math.sin( a ) * 70 * leafLen, 28 * leafLen * wide, 0 ] );
 
 	}
 
@@ -642,6 +642,148 @@ export function vineTexture( seed = 61 ) {
 	}
 
 	return canvasToTexture( c, { grain: 8, seed, repeat: true } );
+
+}
+
+// ---------------------------------------------------------------------------
+// Banana / heliconia leaf 256 x 1024: oblong blade, pale midrib, parallel
+// lateral veins and a few wind tears. Base at the bottom. A strip at x<10 holds
+// the pseudo-stem colour.
+// ---------------------------------------------------------------------------
+export function bananaLeafTexture( seed = 111, { hue = 92, sat = 52, lum = 30 } = {} ) {
+
+	const W = 256, H = 1024;
+	const [ c, ctx ] = cv( W, H );
+	const [ hc, hctx ] = cv( W, H );
+	const rng = new RNG( seed );
+	const half = ( t ) => ( W * 0.5 - 14 ) * Math.pow( Math.sin( Math.PI * Math.min( 1, 0.04 + t * 0.98 ) ), 0.45 ) * ( t > 0.9 ? 1 - ( t - 0.9 ) * 4 : 1 );
+	const outline = ( k ) => {
+
+		k.beginPath();
+		for ( let i = 0; i <= 60; i ++ ) {
+
+			const t = i / 60; k.lineTo( W / 2 + half( t ), H - 6 - t * ( H - 14 ) );
+
+		}
+
+		for ( let i = 60; i >= 0; i -- ) {
+
+			const t = i / 60; k.lineTo( W / 2 - half( t ), H - 6 - t * ( H - 14 ) );
+
+		}
+
+		k.closePath();
+
+	};
+
+	const g = ctx.createLinearGradient( 0, 0, W, 0 );
+	g.addColorStop( 0, hsl( hue, sat, lum - 4 ) );
+	g.addColorStop( 0.5, hsl( hue - 4, sat + 6, lum + 6 ) );
+	g.addColorStop( 1, hsl( hue, sat, lum - 4 ) );
+	ctx.fillStyle = g; outline( ctx ); ctx.fill();
+	hctx.fillStyle = '#000'; hctx.fillRect( 0, 0, W, H );
+	hctx.fillStyle = '#808080'; outline( hctx ); hctx.fill();
+	ctx.save(); outline( ctx ); ctx.clip();
+	hctx.save(); outline( hctx ); hctx.clip();
+	// tonal mottling
+	for ( let i = 0; i < 90; i ++ ) {
+
+		ctx.fillStyle = hsl( hue + ( rng.next() - 0.5 ) * 16, sat, lum + ( rng.next() - 0.5 ) * 10, 0.18 );
+		ctx.beginPath(); ctx.ellipse( rng.next() * W, rng.next() * H, 10 + rng.next() * 30, 30 + rng.next() * 80, 0, 0, 6.29 ); ctx.fill();
+
+	}
+
+	// lateral veins (fine, parallel, slanting towards the tip)
+	for ( let y = H - 20; y > 20; y -= 5 + rng.next() * 3 ) {
+
+		for ( const side of [ - 1, 1 ] ) {
+
+			const t = 1 - y / H;
+			const x1 = W / 2 + side * ( half( t ) + 4 ), y1 = y - 90;
+			ctx.strokeStyle = hsl( hue - 8, sat - 10, lum + 12 + rng.next() * 6, 0.35 );
+			ctx.lineWidth = 1;
+			ctx.beginPath(); ctx.moveTo( W / 2, y ); ctx.quadraticCurveTo( W / 2 + side * 20, y - 30, x1, y1 ); ctx.stroke();
+			hctx.strokeStyle = 'rgba(40,40,40,0.5)'; hctx.lineWidth = 1.4;
+			hctx.beginPath(); hctx.moveTo( W / 2, y ); hctx.quadraticCurveTo( W / 2 + side * 20, y - 30, x1, y1 ); hctx.stroke();
+
+		}
+
+	}
+
+	// sun-bleached margins
+	ctx.strokeStyle = hsl( 70, 40, 46, 0.5 ); ctx.lineWidth = 6; outline( ctx ); ctx.stroke();
+	ctx.restore(); hctx.restore();
+	// wind tears: cut thin slivers from the margin towards the midrib
+	ctx.globalCompositeOperation = 'destination-out';
+	for ( let i = 0; i < 9; i ++ ) {
+
+		const y = H * ( 0.2 + rng.next() * 0.7 ), side = rng.next() < 0.5 ? - 1 : 1;
+		const depth = 0.35 + rng.next() * 0.55;
+		const t = 1 - y / H;
+		const xEdge = W / 2 + side * ( half( t ) + 6 ), xIn = W / 2 + side * ( 10 + ( 1 - depth ) * half( t ) );
+		ctx.beginPath(); ctx.moveTo( xEdge, y - 70 ); ctx.lineTo( xIn, y + 1.5 ); ctx.lineTo( xIn, y + 3.5 ); ctx.lineTo( xEdge, y - 64 ); ctx.closePath(); ctx.fill();
+
+	}
+
+	ctx.globalCompositeOperation = 'source-over';
+	// midrib
+	const mg = ctx.createLinearGradient( 0, H, 0, 0 );
+	mg.addColorStop( 0, hsl( 70, 35, 56 ) ); mg.addColorStop( 1, hsl( 80, 35, 44 ) );
+	ctx.strokeStyle = mg; ctx.lineWidth = 7;
+	ctx.beginPath(); ctx.moveTo( W / 2, H - 4 ); ctx.lineTo( W / 2, 14 ); ctx.stroke();
+	hctx.strokeStyle = '#c0c0c0'; hctx.lineWidth = 9; hctx.filter = 'blur(2px)';
+	hctx.beginPath(); hctx.moveTo( W / 2, H - 4 ); hctx.lineTo( W / 2, 14 ); hctx.stroke(); hctx.filter = 'none';
+	// pseudo-stem strip
+	ctx.fillStyle = hsl( 78, 30, 40 ); ctx.fillRect( 0, 0, 8, H );
+	return { map: canvasToTexture( c, { grain: 6, seed } ), normalMap: heightToNormal( hc, 2.0 ) };
+
+}
+
+// ---------------------------------------------------------------------------
+// Bamboo leaf spray 256 x 512 (narrow lanceolate leaves on a thin twig);
+// strip at x<8 holds the culm colour.
+// ---------------------------------------------------------------------------
+export function bambooLeafTexture( seed = 121 ) {
+
+	const W = 256, H = 512;
+	const [ c, ctx ] = cv( W, H );
+	const rng = new RNG( seed );
+	ctx.strokeStyle = hsl( 60, 30, 34 ); ctx.lineWidth = 2;
+	const pts = [];
+	let x = W / 2, y = H - 4, a = - Math.PI / 2;
+	ctx.beginPath(); ctx.moveTo( x, y );
+	for ( let i = 0; i < 14; i ++ ) {
+
+		x += Math.cos( a ) * 34; y += Math.sin( a ) * 34; a += ( rng.next() - 0.5 ) * 0.2;
+		ctx.lineTo( x, y ); pts.push( [ x, y, a ] );
+
+	}
+
+	ctx.stroke();
+	let side = 1;
+	for ( let i = 2; i < pts.length; i ++ ) {
+
+		for ( let k = 0; k < 2; k ++ ) {
+
+			const [ px, py, pa ] = pts[ i ];
+			const la = pa + side * ( 0.55 + rng.next() * 0.5 ) + Math.PI * 0.08 * side;
+			const L = 110 + rng.next() * 70;
+			const tx = px + Math.cos( la ) * L, ty = py + Math.sin( la ) * L + L * 0.35;
+			const h = 88 + ( rng.next() - 0.5 ) * 14, l = 30 + ( rng.next() - 0.5 ) * 12;
+			const gr = ctx.createLinearGradient( px, py, tx, ty );
+			gr.addColorStop( 0, hsl( h, 50, l - 4 ) ); gr.addColorStop( 1, hsl( h - 6, 55, l + 8 ) );
+			ctx.fillStyle = gr;
+			lens( ctx, px, py, tx, ty, L * 0.16, side * L * 0.12, 0.35 ); ctx.fill();
+			ctx.strokeStyle = hsl( h - 10, 30, l + 18, 0.4 ); ctx.lineWidth = 1;
+			ctx.beginPath(); ctx.moveTo( px, py ); ctx.lineTo( ( px + tx ) / 2, ( py + ty ) / 2 ); ctx.stroke();
+			side = - side;
+
+		}
+
+	}
+
+	ctx.fillStyle = hsl( 72, 38, 42 ); ctx.fillRect( 0, 0, 8, H );
+	return canvasToTexture( c, { grain: 6, seed } );
 
 }
 

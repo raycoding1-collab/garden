@@ -44,8 +44,10 @@ float density( vec3 p ) {
 	vec2 q = p.xz - vec2( ${ISLAND.x.toFixed( 1 )}, ${ISLAND.z.toFixed( 1 )} );
 	float r = length( q );
 	float ring = exp( - ( r - 11.8 ) * ( r - 11.8 ) / 14.0 ) * exp( - max( p.y - ${LAGOON.level.toFixed( 2 )}, 0.0 ) / 6.0 );
-	float casc = exp( - dot( p.xz - vec2( 2.5, - 12.0 ), p.xz - vec2( 2.5, - 12.0 ) ) / 30.0 ) * exp( - max( p.y, 0.0 ) / 4.0 );
-	d += uMist * ( ring + casc * 0.6 ) * ( 0.6 + 0.8 * n ) * inside;
+	float casc = exp( - dot( p.xz - vec2( 2.5, - 12.0 ), p.xz - vec2( 2.5, - 12.0 ) ) / 22.0 ) * exp( - max( p.y + 0.5, 0.0 ) / 2.5 );
+	float wisp = vnoise3( p * vec3( 0.32, 0.22, 0.32 ) + vec3( uTime * 0.05, - uTime * 0.16, 0.0 ) );
+	wisp = wisp * wisp * 1.8;
+	d += uMist * ( ring + casc * 0.35 ) * ( 0.15 + wisp ) * ( 0.6 + 0.8 * n ) * inside;
 	return d;
 }
 
@@ -153,8 +155,41 @@ uniform float uSat;
 uniform float uWarm;
 uniform float uCA;
 uniform vec2 uRes;
+uniform float uLookPow;
+uniform float uLookSat;
+uniform float uLift;
 varying vec2 vUv;
 #include <tonemapping_pars_fragment>
+// AgX with a configurable 'punchy' look (power / saturation applied in AgX log space)
+vec3 AgXLook( vec3 color ) {
+	const mat3 AgXInsetMatrix = mat3(
+		vec3( 0.856627153315983, 0.137318972929847, 0.11189821299995 ),
+		vec3( 0.0951212405381588, 0.761241990602591, 0.0767994186031903 ),
+		vec3( 0.0482516061458583, 0.101439036467562, 0.811302368396859 )
+	);
+	const mat3 AgXOutsetMatrix = mat3(
+		vec3( 1.1271005818144368, - 0.1413297634984383, - 0.14132976349843826 ),
+		vec3( - 0.11060664309660323, 1.157823702216272, - 0.11060664309660294 ),
+		vec3( - 0.016493938717834573, - 0.016493938717834257, 1.2519364065950405 )
+	);
+	const float AgxMinEv = - 12.47393;
+	const float AgxMaxEv = 4.026069;
+	color *= toneMappingExposure;
+	color = LINEAR_SRGB_TO_LINEAR_REC2020 * color;
+	color = AgXInsetMatrix * color;
+	color = max( color, 1e-10 );
+	color = log2( color );
+	color = ( color - AgxMinEv ) / ( AgxMaxEv - AgxMinEv );
+	color = clamp( color, 0.0, 1.0 );
+	color = agxDefaultContrastApprox( color );
+	float luma = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
+	color = pow( max( color, 0.0 ), vec3( uLookPow ) );
+	color = max( luma + uLookSat * ( color - luma ), 0.0 );
+	color = AgXOutsetMatrix * color;
+	color = pow( max( vec3( 0.0 ), color ), vec3( 2.2 ) );
+	color = LINEAR_REC2020_TO_LINEAR_SRGB * color;
+	return clamp( color, 0.0, 1.0 );
+}
 float h12( vec2 p ) { vec3 p3 = fract( vec3( p.xyx ) * 0.1031 ); p3 += dot( p3, p3.yzx + 33.33 ); return fract( ( p3.x + p3.y ) * p3.z ); }
 void main() {
 	vec2 d = vUv - 0.5;
@@ -163,14 +198,15 @@ void main() {
 	c.r = texture2D( tColor, vUv - d * uCA * r2 ).r;
 	c.g = texture2D( tColor, vUv ).g;
 	c.b = texture2D( tColor, vUv + d * uCA * r2 ).b;
-	c = AgXToneMapping( c );
+	c = AgXLook( c );
 	float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 	c = max( mix( vec3( l ), c, uSat ), 0.0 );
 	// split toning: warm highlights, cool-teal shadows
 	c *= mix( vec3( 0.97, 1.0, 1.03 ), vec3( 1.0 + uWarm, 1.0, 1.0 - uWarm * 1.3 ), smoothstep( 0.05, 0.6, l ) );
 	c = sRGBTransferOETF( vec4( c, 1.0 ) ).rgb;
 	// gentle S-curve
-	c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.22 );
+	c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.12 );
+	c = max( c - uLift, 0.0 ) / ( 1.0 - uLift );
 	float asp = uRes.x / uRes.y;
 	float v = smoothstep( 1.05, 0.25, length( d * vec2( asp * 0.75, 1.0 ) ) );
 	c *= mix( 1.0, v, uVignette );
@@ -231,7 +267,8 @@ export class Pipeline {
 			uniforms: {
 				tColor: { value: this.rtComp.texture }, toneMappingExposure: { value: 1 }, uTime: { value: 0 },
 				uVignette: { value: 0.32 }, uGrain: { value: 0.012 }, uSat: { value: 1.06 }, uWarm: { value: 0.03 },
-				uCA: { value: 0.012 }, uRes: { value: new THREE.Vector2() }
+				uCA: { value: 0.012 }, uRes: { value: new THREE.Vector2() },
+				uLookPow: { value: 1.22 }, uLookSat: { value: 1.25 }, uLift: { value: 0.0 }
 			},
 			vertexShader: VERT, fragmentShader: FINAL_FRAG, depthTest: false, depthWrite: false
 		} );

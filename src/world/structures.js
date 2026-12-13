@@ -465,6 +465,7 @@ export function buildExterior() {
 			.replace( '#include <map_fragment>', `
 				vec2 q = vWP.xz / vec2( ${A.toFixed( 1 )}, ${B.toFixed( 1 )} );
 				float d = length( q );
+				if ( d < 0.985 ) discard;
 				float dist = ( d - 1.0 ) * ${( ( A + B ) / 2 ).toFixed( 1 )};
 				float n = fbm3( vWP.xz * 0.08 );
 				vec3 lawn = mix( vec3( 0.06, 0.11, 0.035 ), vec3( 0.12, 0.18, 0.05 ), n );

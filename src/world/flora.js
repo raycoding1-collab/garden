@@ -183,7 +183,7 @@ function bushGeo( rng, { cards = 40, rx = 1, ry = 0.8, size = [ 0.5, 0.8 ], lift
 
 }
 
-function bigLeafPlantGeo( rng, { leaves = 7, attachV = 0.12, aspect = 0.95, size = [ 0.45, 0.8 ], height = [ 0.35, 1.1 ], curl = 0.7, cup = - 0.1 } = {} ) {
+function bigLeafPlantGeo( rng, { leaves = 7, attachV = 0.12, aspect = 0.95, size = [ 0.45, 0.8 ], height = [ 0.35, 1.1 ], curl = 0.7, cup = - 0.1, elevR = [ - 0.05, 0.45 ] } = {} ) {
 
 	const geos = [];
 	for ( let i = 0; i < leaves; i ++ ) {
@@ -202,7 +202,7 @@ function bigLeafPlantGeo( rng, { leaves = 7, attachV = 0.12, aspect = 0.95, size
 		// blade
 		const s = rng.range( ...size );
 		const bl = bladeGeometry( { w: s * aspect, h: s, sx: 6, sy: 8, attachV, curl: curl * rng.range( 0.7, 1.3 ), cup, flexBase: 0.35 } );
-		const elev = rng.range( - 0.05, 0.45 );
+		const elev = rng.range( ...elevR );
 		bl.rotateX( - elev );
 		bl.rotateZ( rng.range( - 0.25, 0.25 ) );
 		bl.rotateY( Math.atan2( D.x, D.z ) );
@@ -211,6 +211,112 @@ function bigLeafPlantGeo( rng, { leaves = 7, attachV = 0.12, aspect = 0.95, size
 
 	}
 
+	return merge( geos );
+
+}
+
+// Banana / Musa: pseudo-stem with a rosette of long arching, wind-torn blades.
+function bananaPlantGeo( rng, { leaves = 9, stemH = 2.2, len = [ 1.8, 2.6 ] } = {} ) {
+
+	const geos = [];
+	const lean = new THREE.Vector3( rng.range( - 1, 1 ), 0, rng.range( - 1, 1 ) ).normalize().multiplyScalar( stemH * 0.06 );
+	const top = new THREE.Vector3( lean.x, stemH, lean.z );
+	const sp = cubicPts( new THREE.Vector3(), new THREE.Vector3( 0, stemH * 0.4, 0 ), top.clone().add( new THREE.Vector3( - lean.x * 0.3, - stemH * 0.25, - lean.z * 0.3 ) ), top, 8 );
+	const stem = taperedTube( sp, sp.map( ( _, i ) => 0.17 - 0.07 * i / 8 + 0.05 * Math.exp( - i * 1.5 ) ), 9, { flex: sp.map( ( _, i ) => 0.12 * i / 8 ), capEnd: true } );
+	const suv = stem.getAttribute( 'uv' );
+	for ( let k = 0; k < suv.count; k ++ ) suv.setXY( k, 0.014, 0.5 );
+	geos.push( stem );
+	const ga = 2.39996, yaw0 = rng.next() * 6.28;
+	for ( let i = 0; i < leaves; i ++ ) {
+
+		const age = i / ( leaves - 1 ); // 0 = youngest (upright), 1 = oldest (drooping)
+		const yaw = yaw0 + i * ga;
+		const D = new THREE.Vector3( Math.cos( yaw ), 0, Math.sin( yaw ) );
+		const elev = THREE.MathUtils.lerp( 1.25, 0.25, age ) + rng.range( - 0.12, 0.12 );
+		const pl = THREE.MathUtils.lerp( 0.25, 0.55, age );
+		const P = top.clone().addScaledVector( D, pl * Math.cos( elev ) ).add( new THREE.Vector3( 0, pl * Math.sin( elev ) - age * 0.25, 0 ) );
+		const pts = cubicPts( top.clone().add( new THREE.Vector3( 0, - age * 0.25, 0 ) ), top.clone().addScaledVector( D, pl * 0.3 ).add( new THREE.Vector3( 0, pl * 0.4, 0 ) ), P.clone().addScaledVector( D, - pl * 0.3 ), P, 4 );
+		const pet = taperedTube( pts, pts.map( ( _, k ) => 0.05 - 0.02 * k / 4 ), 5, { flex: pts.map( ( _, k ) => 0.2 + 0.2 * k / 4 ), capEnd: false } );
+		const puv = pet.getAttribute( 'uv' );
+		for ( let k = 0; k < puv.count; k ++ ) puv.setXY( k, 0.014, 0.5 );
+		geos.push( pet );
+		const L = rng.range( ...len ) * ( 1 - age * 0.15 );
+		const bl = bladeGeometry( { w: L * rng.range( 0.28, 0.34 ), h: L, sx: 6, sy: 12, attachV: 0.0, curl: THREE.MathUtils.lerp( 0.55, 1.6, age ) * rng.range( 0.85, 1.15 ), cup: - 0.1, flexBase: 0.35 } );
+		bl.rotateZ( rng.range( - 0.3, 0.3 ) );
+		bl.rotateX( - elev );
+		bl.rotateY( Math.atan2( D.x, D.z ) );
+		bl.translate( P.x, P.y, P.z );
+		geos.push( bl );
+
+	}
+
+	return merge( geos );
+
+}
+
+// Clumping bamboo: arching culms with leaf sprays on the upper half.
+function bambooClumpGeo( rng, { culms = 13, H = 9 } = {} ) {
+
+	const pos = [], nor = [], uv = [], fl = [], idx = [];
+	const geos = [];
+	for ( let c = 0; c < culms; c ++ ) {
+
+		const a = rng.next() * Math.PI * 2, r0 = Math.sqrt( rng.next() ) * 0.55;
+		const base = new THREE.Vector3( Math.cos( a ) * r0, 0, Math.sin( a ) * r0 );
+		const out = new THREE.Vector3( Math.cos( a ), 0, Math.sin( a ) );
+		const h = H * rng.range( 0.65, 1.0 );
+		const arch = h * rng.range( 0.1, 0.24 ) * ( 0.4 + r0 );
+		const top = base.clone().addScaledVector( out, arch ).add( new THREE.Vector3( 0, h, 0 ) );
+		const pts = cubicPts( base, base.clone().add( new THREE.Vector3( 0, h * 0.45, 0 ) ), top.clone().addScaledVector( out, - arch * 0.6 ).add( new THREE.Vector3( 0, - h * 0.12, 0 ) ), top, 12 );
+		const rad = rng.range( 0.045, 0.07 );
+		const tube = taperedTube( pts, pts.map( ( _, i ) => rad * ( 1 - 0.55 * i / 12 ) ), 6, { flex: pts.map( ( _, i ) => 0.75 * Math.pow( i / 12, 1.6 ) ), capEnd: true } );
+		const tuv = tube.getAttribute( 'uv' );
+		for ( let k = 0; k < tuv.count; k ++ ) tuv.setXY( k, 0.015, 0.5 );
+		geos.push( tube );
+		// leaf sprays
+		for ( let i = 5; i <= 12; i ++ ) {
+
+			const P = pts[ i ];
+			const t = i / 12;
+			for ( let k = 0; k < 3; k ++ ) {
+
+				const yaw = rng.next() * Math.PI * 2;
+				const sideD = new THREE.Vector3( Math.cos( yaw ), 0, Math.sin( yaw ) ).addScaledVector( out, 0.8 ).normalize();
+				const droop = rng.range( - 0.35, 0.55 );
+				const dir = sideD.clone().multiplyScalar( Math.cos( droop ) ).add( new THREE.Vector3( 0, - Math.sin( droop ), 0 ) ).normalize();
+				const sz = rng.range( 0.75, 1.15 ) * ( 0.8 + 0.3 * t );
+				const w = sz * 0.55, hh = sz * 1.1;
+				const q = new THREE.Quaternion().setFromUnitVectors( new THREE.Vector3( 0, 1, 0 ), dir );
+				q.multiply( new THREE.Quaternion().setFromAxisAngle( new THREE.Vector3( 0, 1, 0 ), rng.range( 0, Math.PI ) ) );
+				const ax = new THREE.Vector3( 1, 0, 0 ).applyQuaternion( q ).multiplyScalar( w / 2 );
+				const ay = dir.clone().multiplyScalar( hh );
+				const n = sideD.clone().add( new THREE.Vector3( 0, 0.7, 0 ) ).normalize();
+				const b0 = pos.length / 3;
+				const fBase = 0.75 * Math.pow( t, 1.6 );
+				for ( const [ sx, sy, tu, tv ] of [ [ - 1, 0, 0, 0 ], [ 1, 0, 1, 0 ], [ 1, 1, 1, 1 ], [ - 1, 1, 0, 1 ] ] ) {
+
+					pos.push( P.x + ax.x * sx + ay.x * sy, P.y + ax.y * sx + ay.y * sy, P.z + ax.z * sx + ay.z * sy );
+					nor.push( n.x, n.y, n.z );
+					uv.push( tu, tv );
+					fl.push( fBase + 0.35 * sy );
+
+				}
+
+				idx.push( b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3 );
+
+			}
+
+		}
+
+	}
+
+	const cg = new THREE.BufferGeometry();
+	cg.setAttribute( 'position', new THREE.Float32BufferAttribute( pos, 3 ) );
+	cg.setAttribute( 'normal', new THREE.Float32BufferAttribute( nor, 3 ) );
+	cg.setAttribute( 'uv', new THREE.Float32BufferAttribute( uv, 2 ) );
+	cg.setAttribute( 'aFlex', new THREE.Float32BufferAttribute( fl, 1 ) );
+	cg.setIndex( idx );
+	geos.push( cg );
 	return merge( geos );
 
 }
@@ -545,7 +651,9 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 		lily: TX.lilyPadTexture(),
 		bark: TX.barkTexture( 81 ),
 		barkDark: TX.barkTexture( 82, { base: [ 52, 40, 30 ], dark: [ 20, 14, 10 ] } ),
-		palmTrunk: TX.palmTrunkTexture()
+		palmTrunk: TX.palmTrunkTexture(),
+		banana: TX.bananaLeafTexture( 111 ),
+		bamboo: TX.bambooLeafTexture( 121 )
 	};
 	onProgress( 0.15 );
 
@@ -568,7 +676,9 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 		papyrus: registerFoliage( makeFoliage( { vertexColors: true, sway: 0.18, flutter: 0.015, transl: 0.9, roughness: 0.6 } ) ),
 		vine: registerFoliage( makeFoliage( { map: T.vine, sway: 0.25, flutter: 0.01, transl: 0.7, roughness: 0.6 } ) ),
 		lily: registerFoliage( makeFoliage( { map: T.lily, sway: 0.0, flutter: 0.0, transl: 0.3, roughness: 0.3 } ) ),
-		lotus: registerFoliage( makeFoliage( { color: 0xff9cc8, sway: 0.0, flutter: 0.0, transl: 1.0, roughness: 0.5 } ) )
+		lotus: registerFoliage( makeFoliage( { color: 0xff9cc8, sway: 0.0, flutter: 0.0, transl: 1.0, roughness: 0.5 } ) ),
+		banana: registerFoliage( makeFoliage( { map: T.banana.map, normalMap: T.banana.normalMap, sway: 0.12, flutter: 0.014, transl: 0.8, roughness: 0.42, normalScale: 0.7 } ) ),
+		bamboo: registerFoliage( makeFoliage( { map: T.bamboo, sway: 0.2, flutter: 0.016, transl: 0.8, roughness: 0.55 } ) )
 	};
 
 	const barkMat = new THREE.MeshStandardMaterial( { map: T.bark, roughness: 0.9, color: 0xc8bca8 } );
@@ -577,7 +687,14 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	const crownMat = new THREE.MeshStandardMaterial( { color: 0x5d7a3a, roughness: 0.45 } );
 
 	// shared spatial hash for large plants
-	const bigHash = new SpatialHash( 4 );
+	const bigHash = new SpatialHash( 3 );
+	const treeHash = new SpatialHash( 8 ); // tree-to-tree spacing only
+	const addTree = ( x, z, r ) => {
+
+		treeHash.add( x, z, r );
+		bigHash.add( x, z, 2.2 );
+
+	};
 
 	// ---------------- broadleaf & blossom trees
 	const barkGeos = [];
@@ -588,20 +705,28 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	for ( const [ x, z ] of blossomSpots ) {
 
 		treeSpots.push( { x, z, kind: 'blossom' } );
-		bigHash.add( x, z, 6 );
+		addTree( x, z, 6 );
 
 	}
 
-	const big = scatter( rng, D( 12 ), 20000, ( x, z ) => {
+	const big = scatter( rng, D( 20 ), 30000, ( x, z ) => {
 
 		const r = Math.hypot( x - LAGOON.x, z - LAGOON.z );
-		return r > 21 && ellD( x, z ) < 0.86 && walkwayDist( x, z ) > 7.5 && bedOK( x, z, { path: 0.15, col: 7, casc: 4, slope: 0.4 } ) && mountainRaw( x, z ) < 3 && ! ( Math.abs( x ) < 12 && z > 14 );
+		return r > 20 && ellD( x, z ) < 0.88 && walkwayDist( x, z ) > 6 && bedOK( x, z, { path: 0.15, col: 7, casc: 4, slope: 0.4 } ) && mountainRaw( x, z ) < 3 && ! ( Math.abs( x ) < 12 && z > 14 );
 
-	}, 11, bigHash );
-	big.forEach( ( [ x, z ] ) => treeSpots.push( { x, z, kind: 'canopy' } ) );
+	}, 9.5, treeHash );
+	big.forEach( ( [ x, z ] ) => {
+
+		treeSpots.push( { x, z, kind: 'canopy' } ); bigHash.add( x, z, 2.2 );
+
+	} );
 	// small trees on the upper terraces
-	const mtTrees = scatter( rng, D( 7 ), 20000, ( x, z ) => mountainRaw( x, z ) > 9 && slopeAt( x, z ) < 0.35 && walkwayDist( x, z ) > 5 && distToCascade( x, z )[ 0 ] > 3 && roofH( x, z ) - heightAt( x, z ) > 12, 7, bigHash );
-	mtTrees.forEach( ( [ x, z ] ) => treeSpots.push( { x, z, kind: 'mountain' } ) );
+	const mtTrees = scatter( rng, D( 12 ), 20000, ( x, z ) => mountainRaw( x, z ) > 9 && slopeAt( x, z ) < 0.35 && walkwayDist( x, z ) > 5 && distToCascade( x, z )[ 0 ] > 3 && roofH( x, z ) - heightAt( x, z ) > 12, 7, treeHash );
+	mtTrees.forEach( ( [ x, z ] ) => {
+
+		treeSpots.push( { x, z, kind: 'mountain' } ); bigHash.add( x, z, 1.6 );
+
+	} );
 
 	for ( const t of treeSpots ) {
 
@@ -610,15 +735,15 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 		const room = roofH( t.x, t.z ) - y - 3;
 		if ( t.kind === 'blossom' ) {
 
-			growTree( rng, base, { height: Math.min( room, rng.range( 8.5, 10.5 ) ), trunkR: 0.3, limbs: 4, spread: 1.1, cards: 330, cardSize: [ 1.2, 1.9 ], set: 2, canopyFlat: 0.5, tint: [ 1, 1, 1 ] }, barkGeos, cardSets );
+			growTree( rng, base, { height: Math.min( room, rng.range( 8.5, 10.5 ) ), trunkR: 0.3, limbs: 4, spread: 1.1, cards: 480, cardSize: [ 1.3, 2.0 ], set: 2, canopyFlat: 0.5, tint: [ 1, 1, 1 ] }, barkGeos, cardSets );
 
 		} else if ( t.kind === 'canopy' ) {
 
-			growTree( rng, base, { height: Math.min( room, rng.range( 13, 19 ) ), trunkR: rng.range( 0.42, 0.6 ), limbs: rng.int( 4, 5 ), spread: 0.9, cards: 560, cardSize: [ 1.6, 2.5 ], set: rng.chance( 0.5 ) ? 0 : 1, canopyFlat: 0.6, tint: [ 1, 1, 1 ] }, barkGeos, cardSets );
+			growTree( rng, base, { height: Math.min( room, rng.range( 13, 20 ) ), trunkR: rng.range( 0.42, 0.6 ), limbs: rng.int( 4, 5 ), spread: 0.95, cards: 900, cardSize: [ 1.8, 2.8 ], set: rng.chance( 0.5 ) ? 0 : 1, canopyFlat: 0.6, tint: [ 1, 1, 1 ] }, barkGeos, cardSets );
 
 		} else {
 
-			growTree( rng, base, { height: Math.min( room, rng.range( 6.5, 9 ) ), trunkR: 0.26, limbs: 3, spread: 1.0, cards: 220, cardSize: [ 1.1, 1.7 ], set: 1, canopyFlat: 0.55, tint: [ 0.95, 1.02, 0.9 ] }, barkGeos, cardSets );
+			growTree( rng, base, { height: Math.min( room, rng.range( 6.5, 9 ) ), trunkR: 0.26, limbs: 3, spread: 1.0, cards: 380, cardSize: [ 1.3, 2.0 ], set: 1, canopyFlat: 0.55, tint: [ 0.95, 1.02, 0.9 ] }, barkGeos, cardSets );
 
 		}
 
@@ -656,13 +781,15 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 		frondGeometry( { segs: 16, width: 0.17, start: 0.15, droop: 1.6, fold: 0.4 } )
 	];
 	const frondB = frondGeos.map( ( g, i ) => new Batch( 'palmFronds' + i, g, F.palm ) );
-	const palmSpots = scatter( rng, D( 30 ), 30000, ( x, z ) => {
+	const palmHash = new SpatialHash( 4 );
+	const palmSpots = scatter( rng, D( 36 ), 30000, ( x, z ) => {
 
 		const r = Math.hypot( x - LAGOON.x, z - LAGOON.z );
 		const nearWater = r < 26;
-		return bedOK( x, z, { path: 0.18, col: 4, casc: 3, slope: 0.35, lagoon: 1.4 } ) && walkwayDist( x, z ) > 4.5 && mountainRaw( x, z ) < 1 && ( nearWater || ellD( x, z ) > 0.7 || rng.chance( 0.25 ) );
+		return bedOK( x, z, { path: 0.18, col: 4, casc: 3, slope: 0.35, lagoon: 1.4 } ) && bigHash.free( x, z, 1.2 ) && walkwayDist( x, z ) > 4.5 && mountainRaw( x, z ) < 1 && ( nearWater || ellD( x, z ) > 0.7 || rng.chance( 0.25 ) );
 
-	}, 4.2, bigHash );
+	}, 4.2, palmHash );
+	for ( const [ x, z ] of palmSpots ) bigHash.add( x, z, 1.2 );
 	const addPalm = ( x, y, z, H, crownScale = 1 ) => {
 
 		const lean = new THREE.Vector3( rng.range( - 1, 1 ), 0, rng.range( - 1, 1 ) ).normalize().multiplyScalar( H * rng.range( 0.04, 0.14 ) );
@@ -729,20 +856,20 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 		for ( let i = 0; i < n; i ++ ) {
 
 			const tier = i < 3 ? 1 : 0;
-			tfB[ tier ].add( topP, i / n * 6.28 + rng.range( - 0.2, 0.2 ), rng.range( 2.0, 3.0 ) * ( tier ? 0.75 : 1 ), { roll: rng.range( - 0.3, 0.3 ), tilt: rng.range( - 0.2, 0.15 ), color: _c.setRGB( rng.range( 0.85, 1.1 ), rng.range( 0.9, 1.1 ), rng.range( 0.85, 1.05 ) ).clone() } );
+			tfB[ tier ].add( topP, i / n * 6.28 + rng.range( - 0.2, 0.2 ), rng.range( 2.3, 3.4 ) * ( tier ? 0.75 : 1 ), { roll: rng.range( - 0.3, 0.3 ), tilt: rng.range( - 0.2, 0.15 ), color: _c.setRGB( rng.range( 0.85, 1.1 ), rng.range( 0.9, 1.1 ), rng.range( 0.85, 1.05 ) ).clone() } );
 
 		}
 
 	};
 
-	const tfSpots = scatter( rng, D( 46 ), 40000, ( x, z ) => {
+	const tfSpots = scatter( rng, D( 75 ), 50000, ( x, z ) => {
 
 		const m = mountainRaw( x, z );
 		const ok = bedOK( x, z, { path: 0.2, col: 3, casc: 1.8, slope: 0.6 } ) && walkwayDist( x, z ) > 2.8;
 		return ok && ( m > 1.2 || rng.chance( 0.18 ) );
 
-	}, 2.6, bigHash );
-	for ( const [ x, z ] of tfSpots ) addTreeFern( x, heightAt( x, z ), z, Math.min( roofH( x, z ) - heightAt( x, z ) - 4, rng.range( 2.4, 5.6 ) ) );
+	}, 1.7, bigHash );
+	for ( const [ x, z ] of tfSpots ) addTreeFern( x, heightAt( x, z ), z, Math.min( roofH( x, z ) - heightAt( x, z ) - 4, rng.range( 2.8, 6.5 ) ) );
 	for ( const [ x, z, y ] of islandScatter( rng, 5, 3, 8.5, 2.2, islandHash ) ) addTreeFern( x, y, z, rng.range( 2, 3.6 ) );
 	const tft = new THREE.Mesh( merge( tfTrunks ), barkDarkMat );
 	tft.castShadow = true; tft.receiveShadow = true; tft.name = 'treeFernTrunks';
@@ -750,18 +877,60 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	tfB.forEach( b => meshes.push( b ) );
 	onProgress( 0.6 );
 
+	// ---------------- bananas: big paddle leaves along paths and the lagoon
+	const banGeos = [ 0, 1, 2 ].map( ( i ) => bananaPlantGeo( rng, { leaves: rng.int( 8, 11 ), stemH: [ 1.6, 2.4, 3.2 ][ i ], len: [ 1.8, 2.7 ] } ) );
+	const banB = banGeos.map( ( g, i ) => new Batch( 'banana' + i, g, F.banana ) );
+	const banSpots = scatter( rng, D( 90 ), 60000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.4, lagoon: 1.6, col: 2.5 } ) && mountainRaw( x, z ) < 5 && walkwayDist( x, z ) > 3, 1.7, bigHash );
+	for ( const [ x, z ] of banSpots ) {
+
+		const k = rng.int( 0, 2 );
+		banB[ k ].add( new THREE.Vector3( x, heightAt( x, z ) - 0.05, z ), rng.range( 0, 6.28 ), rng.range( 0.85, 1.25 ), { color: _c.setRGB( rng.range( 0.9, 1.08 ), rng.range( 0.95, 1.08 ), rng.range( 0.85, 1.0 ) ).clone() } );
+
+	}
+
+	meshes.push( ...banB );
+
+	// ---------------- bamboo groves near the glass walls
+	const bamGeos = [ bambooClumpGeo( rng, { culms: 14, H: 10 } ), bambooClumpGeo( rng, { culms: 11, H: 7.5 } ) ];
+	const bamB = bamGeos.map( ( g, i ) => new Batch( 'bamboo' + i, g, F.bamboo ) );
+	const groves = scatter( rng, D( 9 ), 30000, ( x, z ) => {
+
+		const d = ellD( x, z );
+		return d > 0.7 && d < 0.9 && bedOK( x, z, { path: 0.15, slope: 0.4, col: 4 } ) && mountainRaw( x, z ) < 1 && z > - 30 && walkwayDist( x, z ) > 5;
+
+	}, 14, new SpatialHash( 8 ) );
+	for ( const [ gx, gz ] of groves ) {
+
+		const n = rng.int( 3, 6 );
+		for ( let i = 0; i < n * 6 && n > 0; i ++ ) {
+
+			const x = gx + rng.range( - 3.5, 3.5 ), z = gz + rng.range( - 3.5, 3.5 );
+			if ( ! bedOK( x, z, { path: 0.18, slope: 0.45, col: 3 } ) || ! bigHash.free( x, z, 1.4 ) ) continue;
+			const room = roofH( x, z ) - heightAt( x, z ) - 1.5;
+			const k = room > 11 && rng.chance( 0.6 ) ? 0 : 1;
+			const sc = Math.min( rng.range( 0.85, 1.2 ), room / ( k ? 7.5 : 10 ) );
+			if ( sc < 0.5 ) continue;
+			bigHash.add( x, z, 1.4 );
+			bamB[ k ].add( new THREE.Vector3( x, heightAt( x, z ) - 0.05, z ), rng.range( 0, 6.28 ), sc );
+
+		}
+
+	}
+
+	meshes.push( ...bamB );
+
 	// ---------------- understory: big leaves, ferns, bushes, grasses, ground cover
 	const smallHash = new SpatialHash( 1.5 );
-	const monGeos = [ 0, 1, 2 ].map( () => bigLeafPlantGeo( rng, { leaves: rng.int( 6, 9 ), attachV: T.monstera.attach[ 1 ], aspect: 0.95, size: [ 0.45, 0.85 ], height: [ 0.35, 1.2 ] } ) );
-	const aloGeos = [ 0, 1 ].map( () => bigLeafPlantGeo( rng, { leaves: rng.int( 4, 6 ), attachV: T.alocasia.attach[ 1 ], aspect: 0.82, size: [ 0.45, 0.75 ], height: [ 0.5, 1.3 ], curl: 0.5, cup: 0.05 } ) );
+	const monGeos = [ 0, 1, 2 ].map( () => bigLeafPlantGeo( rng, { leaves: rng.int( 6, 9 ), attachV: T.monstera.attach[ 1 ], aspect: 0.95, size: [ 0.45, 0.85 ], height: [ 0.35, 1.2 ], elevR: [ 0.05, 0.6 ], curl: 0.9 } ) );
+	const aloGeos = [ 0, 1 ].map( () => bigLeafPlantGeo( rng, { leaves: rng.int( 4, 6 ), attachV: T.alocasia.attach[ 1 ], aspect: 0.82, size: [ 0.45, 0.75 ], height: [ 0.6, 1.4 ], curl: 0.35, cup: 0.05, elevR: [ - 0.95, - 0.45 ] } ) );
 	const monB = monGeos.map( ( g, i ) => new Batch( 'monstera' + i, g, F.monstera ) );
 	const aloB = aloGeos.map( ( g, i ) => new Batch( 'alocasia' + i, g, F.alocasia ) );
-	const bigLeafSpots = scatter( rng, D( 380 ), 60000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.45 } ) && mountainRaw( x, z ) < 6 && pathAt( x, z ) > 0.005, 1.4, smallHash );
-	const bigLeafSpots2 = scatter( rng, D( 140 ), 40000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.45 } ) && mountainRaw( x, z ) < 4, 1.5, smallHash );
+	const bigLeafSpots = scatter( rng, D( 520 ), 80000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.45 } ) && mountainRaw( x, z ) < 6 && pathAt( x, z ) > 0.005, 1.05, smallHash );
+	const bigLeafSpots2 = scatter( rng, D( 240 ), 60000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.45 } ) && mountainRaw( x, z ) < 4, 1.15, smallHash );
 	for ( const [ x, z ] of [ ...bigLeafSpots, ...bigLeafSpots2 ] ) {
 
 		const y = heightAt( x, z ) - 0.03;
-		const s = rng.range( 0.8, 1.5 );
+		const s = rng.range( 1.0, 1.7 ) * ( rng.chance( 0.25 ) ? 1.5 : 1 );
 		if ( rng.chance( 0.62 ) ) monB[ rng.int( 0, 2 ) ].add( _p.set( x, y, z ).clone(), rng.range( 0, 6.28 ), s );
 		else aloB[ rng.int( 0, 1 ) ].add( _p.set( x, y, z ).clone(), rng.range( 0, 6.28 ), s * 1.05 );
 
@@ -769,30 +938,11 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 
 	meshes.push( ...monB, ...aloB );
 
-	const fernGeos = [
-		fernClumpGeo( rng, { fronds: 16, len: [ 0.8, 1.15 ] } ),
-		fernClumpGeo( rng, { fronds: 12, len: [ 0.6, 0.9 ], start: [ 1.0, 1.4 ] } ),
-		fernClumpGeo( rng, { fronds: 18, len: [ 0.9, 1.3 ], droop: [ 2.0, 2.6 ] } )
-	];
-	const fernB = fernGeos.map( ( g, i ) => new Batch( 'ferns' + i, g, F.fern ) );
-	const fernSpots = scatter( rng, D( 1700 ), 120000, ( x, z ) => bedOK( x, z, { path: 0.25, slope: 0.62, casc: 1.2, lagoon: 0.9 } ), 0.85, smallHash );
-	for ( const [ x, z ] of fernSpots ) {
-
-		const m = mountainRaw( x, z );
-		const s = rng.range( 0.75, 1.35 ) * ( m > 2 ? 1.15 : 1 );
-		fernB[ rng.int( 0, 2 ) ].add( new THREE.Vector3( x, heightAt( x, z ) - 0.05, z ), rng.range( 0, 6.28 ), s, { color: _c.setRGB( rng.range( 0.85, 1.1 ), rng.range( 0.9, 1.1 ), rng.range( 0.8, 1.0 ) ).clone() } );
-
-	}
-
-	for ( const [ x, z, y ] of islandScatter( rng, D( 70 ), 1.5, 9.6, 0.7, islandHash ) ) fernB[ rng.int( 0, 2 ) ].add( new THREE.Vector3( x, y - 0.05, z ), rng.range( 0, 6.28 ), rng.range( 0.8, 1.3 ) );
-	meshes.push( ...fernB );
-	onProgress( 0.7 );
-
 	// bushes
 	const bushGeos = [ bushGeo( rng, { cards: 46, rx: 1.0, ry: 0.85 } ), bushGeo( rng, { cards: 36, rx: 0.8, ry: 1.0 } ) ];
 	const bushKinds = [ [ F.bushGreen, 0.45 ], [ F.bushMagenta, 0.17 ], [ F.bushOrange, 0.13 ], [ F.bushWhite, 0.13 ], [ F.bushViolet, 0.12 ] ];
 	const bushB = bushKinds.map( ( [ f ], i ) => bushGeos.map( ( g, j ) => new Batch( 'bush' + i + '_' + j, g, f ) ) );
-	const bushSpots = scatter( rng, D( 650 ), 80000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.6, lagoon: 1.0 } ), 1.1, smallHash );
+	const bushSpots = scatter( rng, D( 1100 ), 120000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.6, lagoon: 1.0 } ), 0.85, smallHash );
 	const pickKind = ( x, z ) => {
 
 		// colour drifts: flowering kinds cluster in sweeps
@@ -806,7 +956,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	for ( const [ x, z ] of bushSpots ) {
 
 		const k = Math.max( 0, Math.min( 4, pickKind( x, z ) ) );
-		const s = rng.range( 0.6, 1.25 );
+		const s = rng.range( 0.75, 1.6 );
 		bushB[ k ][ rng.int( 0, 1 ) ].add( new THREE.Vector3( x, heightAt( x, z ) - 0.08, z ), rng.range( 0, 6.28 ), s, { sy: s * rng.range( 0.8, 1.2 ) } );
 
 	}
@@ -814,11 +964,30 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	for ( const [ x, z, y ] of islandScatter( rng, D( 36 ), 2, 9.4, 1.0, islandHash ) ) bushB[ rng.chance( 0.5 ) ? 1 : 3 ][ rng.int( 0, 1 ) ].add( new THREE.Vector3( x, y - 0.05, z ), rng.range( 0, 6.28 ), rng.range( 0.6, 1.0 ) );
 	bushB.forEach( arr => meshes.push( ...arr ) );
 
+	const fernGeos = [
+		fernClumpGeo( rng, { fronds: 16, len: [ 0.8, 1.15 ] } ),
+		fernClumpGeo( rng, { fronds: 12, len: [ 0.6, 0.9 ], start: [ 1.0, 1.4 ] } ),
+		fernClumpGeo( rng, { fronds: 18, len: [ 0.9, 1.3 ], droop: [ 2.0, 2.6 ] } )
+	];
+	const fernB = fernGeos.map( ( g, i ) => new Batch( 'ferns' + i, g, F.fern ) );
+	const fernSpots = scatter( rng, D( 2600 ), 200000, ( x, z ) => bedOK( x, z, { path: 0.25, slope: 0.62, casc: 1.2, lagoon: 0.9 } ), 0.62, smallHash );
+	for ( const [ x, z ] of fernSpots ) {
+
+		const m = mountainRaw( x, z );
+		const s = rng.range( 0.85, 1.55 ) * ( m > 2 ? 1.2 : 1 );
+		fernB[ rng.int( 0, 2 ) ].add( new THREE.Vector3( x, heightAt( x, z ) - 0.05, z ), rng.range( 0, 6.28 ), s, { color: _c.setRGB( rng.range( 0.85, 1.1 ), rng.range( 0.9, 1.1 ), rng.range( 0.8, 1.0 ) ).clone() } );
+
+	}
+
+	for ( const [ x, z, y ] of islandScatter( rng, D( 70 ), 1.5, 9.6, 0.7, islandHash ) ) fernB[ rng.int( 0, 2 ) ].add( new THREE.Vector3( x, y - 0.05, z ), rng.range( 0, 6.28 ), rng.range( 0.8, 1.3 ) );
+	meshes.push( ...fernB );
+	onProgress( 0.7 );
+
 	// ground cover (low, dense) to hide soil
 	const coverGeo = bushGeo( rng, { cards: 18, rx: 0.75, ry: 0.28, size: [ 0.35, 0.55 ], lift: 0.05 } );
 	const coverB = new Batch( 'cover', coverGeo, F.cover, { cast: false } );
 	const coverHash = new SpatialHash( 1 );
-	const coverSpots = scatter( rng, D( 3400 ), 140000, ( x, z ) => bedOK( x, z, { path: 0.3, slope: 0.7, lagoon: 0.7, casc: 1.0, col: 1.0 } ), 0.55, coverHash );
+	const coverSpots = scatter( rng, D( 6500 ), 260000, ( x, z ) => bedOK( x, z, { path: 0.3, slope: 0.85, lagoon: 0.7, casc: 1.0, col: 1.0 } ), 0.4, coverHash );
 	for ( const [ x, z ] of coverSpots ) coverB.add( new THREE.Vector3( x, heightAt( x, z ) - 0.04, z ), rng.range( 0, 6.28 ), rng.range( 0.8, 1.5 ), { color: _c.setRGB( rng.range( 0.75, 1.1 ), rng.range( 0.85, 1.1 ), rng.range( 0.7, 1.0 ) ).clone() } );
 	for ( const [ x, z, y ] of islandScatter( rng, D( 120 ), 0.5, 9.8, 0.5, new SpatialHash( 1 ) ) ) coverB.add( new THREE.Vector3( x, y - 0.03, z ), rng.range( 0, 6.28 ), rng.range( 0.8, 1.4 ) );
 	meshes.push( coverB );
@@ -903,7 +1072,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 
 	// terrace risers: drape from ledges where the ground falls away
 	let placed = 0;
-	for ( let i = 0; i < 40000 && placed < D( 320 ); i ++ ) {
+	for ( let i = 0; i < 120000 && placed < D( 1000 ); i ++ ) {
 
 		const x = rng.range( - 38, 38 ), z = rng.range( - 50, - 12 );
 		if ( mountainRaw( x, z ) < 2 ) continue;
@@ -916,7 +1085,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 		const drop = h0 - heightAt( x + dx * 1.0, z + dz * 1.0 );
 		if ( drop < 1.2 || slopeAt( x, z ) > 0.5 ) continue;
 		if ( distToCascade( x, z )[ 0 ] < 1.8 ) continue;
-		vineB[ rng.chance( 0.7 ) ? 0 : 1 ].add( new THREE.Vector3( x + dx * 0.3, h0 + 0.05, z + dz * 0.3 ), Math.atan2( dx, dz ) + rng.range( - 0.5, 0.5 ), rng.range( 0.8, 1.2 ), { sy: rng.range( 0.6, 1.1 ) } );
+		vineB[ rng.chance( 0.6 ) ? 0 : 1 ].add( new THREE.Vector3( x + dx * 0.3, h0 + 0.05, z + dz * 0.3 ), Math.atan2( dx, dz ) + rng.range( - 0.5, 0.5 ), rng.range( 0.8, 1.2 ), { sy: rng.range( 0.6, 1.1 ) } );
 		placed ++;
 
 	}

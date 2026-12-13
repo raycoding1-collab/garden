@@ -132,28 +132,30 @@ void main() {
 	float ang = vUv.x * 6.2831853;
 	vec2 ring = vec2( cos( ang ), sin( ang ) );
 	float s = vUv.y;
-	float flow = s * 0.55 - uTime * uSpeed * 0.55 + uPhase;
-	float n1 = vnoise3( vec3( ring * 2.2, flow * 0.9 ) );
-	float n2 = vnoise3( vec3( ring * 7.0, flow * 2.6 ) + 3.0 );
-	float n3 = vnoise3( vec3( ring * 16.0, flow * 6.0 ) + 9.0 );
-	float n = n1 * 0.45 + n2 * 0.35 + n3 * 0.2;
-	float thr = mix( 0.42, 0.55, uSheath ) - vFall * 0.06;
-	float dens = smoothstep( thr, thr + 0.16, n ) * uDensity;
+	float flow = s * 0.5 - uTime * uSpeed * 0.5 + uPhase;
+	float n1 = vnoise3( vec3( ring * 3.0, flow * 0.55 ) );
+	float n2 = vnoise3( vec3( ring * 9.0, flow * 1.3 ) + 3.0 );
+	float n3 = vnoise3( vec3( ring * 21.0, flow * 3.0 ) + 9.0 );
+	float n = n1 * 0.42 + n2 * 0.36 + n3 * 0.22;
+	// coherent sheet at the lip, breaking into streaks and spray further down
+	float cohere = 1.0 - smoothstep( 0.0, 0.22, vFall );
+	float thr = mix( 0.4, 0.56, uSheath ) + vFall * 0.07 - cohere * 0.22;
+	float dens = smoothstep( thr, thr + 0.12, n ) * uDensity;
 	vec3 V = normalize( cameraPosition - vWP );
 	vec3 N = normalize( vN );
 	float facing = abs( dot( N, V ) );
 	float edge = pow( 1.0 - facing, 1.5 );
-	float top = smoothstep( 0.0, 0.6, s );
+	float top = smoothstep( 0.0, 0.5, s );
 	float bottom = 1.0 - smoothstep( 0.93, 1.0, vFall );
-	vec3 base = mix( vec3( 0.62, 0.74, 0.76 ), vec3( 0.97, 0.98, 1.0 ), 0.35 + 0.65 * vFall );
+	vec3 base = mix( vec3( 0.55, 0.72, 0.74 ), vec3( 1.0 ), 0.45 + 0.55 * smoothstep( 0.0, 0.5, vFall ) );
 	float sunN = max( dot( N, uSunDirW ), 0.0 );
-	float fwd = pow( max( dot( - V, uSunDirW ), 0.0 ), 6.0 );
-	vec3 light = uAmbient * 1.4 + uSunColor * ( 0.05 + 0.08 * sunN + 0.22 * fwd );
-	vec3 col = base * light;
+	float fwd = pow( max( dot( - V, uSunDirW ), 0.0 ), 5.0 );
+	vec3 light = uAmbient * 1.9 + uSunColor * ( 0.09 + 0.14 * sunN + 0.4 * fwd );
+	vec3 col = base * light * ( 0.85 + 0.3 * n2 );
 	col += vec3( 0.45, 0.95, 0.85 ) * uNight * 0.55 * ( 0.4 + 0.6 * vFall );
-	float spark = step( 0.985, hash12( floor( vec2( vUv.x * 80.0, flow * 40.0 ) ) ) ) * n2;
-	col += ( uSunColor * 0.6 + vec3( 0.6 ) * uNight ) * spark;
-	float a = dens * ( 0.42 + 0.4 * edge ) * top * bottom;
+	float spark = step( 0.982, hash12( floor( vec2( vUv.x * 90.0, flow * 40.0 ) ) ) ) * n2;
+	col += ( uSunColor * 0.7 + vec3( 0.6 ) * uNight ) * spark;
+	float a = dens * ( 0.5 + 0.4 * edge ) * top * bottom;
 	gl_FragColor = vec4( col, a );
 }
 `;
@@ -500,8 +502,8 @@ function buildSpray( defs, sprite ) {
 function buildMist( defs, sprite ) {
 
 	const rng = new RNG( 19 );
-	const per = 34;
-	const extra = 40; // around the cascade foot
+	const per = 46;
+	const extra = 0; // the cascade foot relies on volumetric mist
 	const n = defs.length * per + extra;
 	const a0 = new Float32Array( n * 3 ), a1 = new Float32Array( n * 4 );
 	let k = 0;
@@ -527,23 +529,31 @@ function buildMist( defs, sprite ) {
 			attribute vec4 aVel;
 			uniform float uTime; uniform float uScale;
 			varying float vA;
+			varying float vSeed;
 			void main() {
+				vSeed = aVel.w;
 				float life = 7.0 + aVel.w * 6.0;
 				float ph = fract( uTime / life + aVel.w * 7.31 );
 				float tt = ph * life;
 				vec3 p = position + vec3( aVel.x * tt, aVel.y * tt, aVel.z * tt );
 				vA = smoothstep( 0.0, 0.15, ph ) * ( 1.0 - smoothstep( 0.5, 1.0, ph ) );
 				vec4 mv = viewMatrix * modelMatrix * vec4( p, 1.0 );
-				gl_PointSize = clamp( ( 2.5 + ph * 4.5 ) * uScale / - mv.z, 1.0, 512.0 );
+				float ps = ( 1.1 + ph * 2.4 ) * uScale / - mv.z;
+				vA *= smoothstep( 300.0, 120.0, ps ); // fade sprites that fill the screen near the camera
+				gl_PointSize = clamp( ps, 1.0, 300.0 );
 				gl_Position = projectionMatrix * mv;
 			}`,
 		fragmentShader: /* glsl */`
-			uniform sampler2D uMap; uniform vec3 uSunColor; uniform vec3 uAmbient; uniform float uNight;
+			uniform sampler2D uMap; uniform vec3 uSunColor; uniform vec3 uAmbient; uniform float uNight; uniform float uTime;
 			varying float vA;
+			varying float vSeed;
+			${GLSL_NOISE}
 			void main() {
 				float m = texture2D( uMap, gl_PointCoord ).r;
+				vec2 nq = gl_PointCoord * 2.6 + vSeed * 37.0 + vec2( uTime * 0.04, - uTime * 0.03 );
+				m *= smoothstep( 0.25, 0.85, vnoise( nq ) * 0.65 + vnoise( nq * 2.3 + 5.0 ) * 0.35 + 0.1 );
 				vec3 c = vec3( 0.95, 0.97, 1.0 ) * ( uAmbient * 1.6 + uSunColor * 0.12 ) + vec3( 0.25, 0.6, 0.55 ) * uNight * 0.3;
-				gl_FragColor = vec4( c, m * m * vA * 0.045 );
+				gl_FragColor = vec4( c, m * vA * 0.06 );
 			}`,
 		transparent: true, depthWrite: false
 	} );
