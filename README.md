@@ -28,6 +28,65 @@ no 3D models and no image files.
 
 The full-resolution 3840 × 2160 renders are in [`renders/`](renders).
 
+**Watch the film:** [`film/lumen-grove-1080p.mp4`](film/lumen-grove-1080p.mp4), 107 seconds from first light to night, with an original synthesized soundtrack (see [The film](#the-film)).
+
+## The film
+
+**[`film/lumen-grove-1080p.mp4`](film/lumen-grove-1080p.mp4)** is a 107-second cinematic film of Lumen
+Grove (1920 × 1080, 30 fps, H.264 + AAC, 89 MB). It was rendered offline, frame by frame, from this
+model, and has an original synthesized soundtrack.
+
+![Key frames from the film](film/contact-sheet.jpg)
+
+The film follows the light from first light to night, in eleven shots:
+
+| Shot | Move | Light |
+|---|---|---|
+| First light | Crane down over the parkland to the dome | Dawn |
+| Threshold | Dissolve inside; tilt-up past the banana leaves to the island | Golden hour |
+| Between the falls | Over the pier's glass rail, then skimming the water between two falls | Golden hour, backlit |
+| Ascent | Crane up beside the widest fall until the sun slips out behind the island | Golden hour |
+| Beneath | Straight up under the island, slowly turning; the falls fan out like rays | Golden hour |
+| Skywalk | Walking the skywalk as the falls slide past | Golden hour |
+| The hall | High over the lagoon as the sun glints on the water | Golden hour |
+| Dusk | Golden hour into night in one move; the lights come on | Golden hour → night |
+| Night lagoon | Gliding over the glowing lagoon | Night |
+| Night isle | Under the island's glowing fissures | Night |
+| Farewell | Back out through the centre of a glass cell to the lit dome under the stars | Night |
+
+### How it is made
+
+- **Deterministic offline rendering.**
+  - `film.html` and `src/film/` turn off the real-time loop and render every frame at an exact time.
+  - Each frame averages four sub-frames, with sub-pixel jitter and a 180° shutter, in linear HDR before bloom and grading. That gives real motion blur and 4× anti-aliasing.
+  - The waterfalls integrate their own flow over the whole frame interval inside their shader (24 samples per frame). They move continuously, with no strobing.
+- **Camera.**
+  - Eased Catmull-Rom splines with constant speed (`src/film/rig.js`) and a faint operator drift.
+  - Every path is ray-checked for clearance and line of sight (`probe()`).
+  - The farewell crosses the roof through the cell furthest from any node, at speed.
+- **Lighting.**
+  - The time of day is chosen per shot, and dusk turns into night inside one shot.
+  - Environment captures are history-free, so the lighting is identical on every frame and every worker.
+  - At night a teal practical fill stands in for the glow of the crystal and the lagoon on the island's underside.
+- **Sound** (`scripts/film/soundtrack.py`). Everything is synthesized from scratch, with no samples:
+  - The seven waterfalls are spatial sources whose gain, brightness and stereo position follow the camera's distance and direction for every frame.
+  - Birds by day; crickets, katydids and frogs by night; wind outside; and a rush of air through the glass.
+  - The score's chords change on the cuts.
+  - It is mastered to −16 LUFS, with the true peak below −1 dBTP.
+- **Assembly** (`scripts/film/assemble.py`): titles, a dissolve, fades, a ProRes master and a web H.264.
+
+To render it again (headless Chromium with SwiftShader; one browser per CPU core):
+
+```bash
+npm install
+npx vite build -c vite.film.config.js && npx vite preview -c vite.film.config.js --port 4174 &
+scripts/film/render-all.sh frames 4                                        # resumable
+NODE_PATH=$(npm root -g) node scripts/film/track.cjs track.json            # camera track
+python3 scripts/film/soundtrack.py track.json soundtrack.wav               # numpy, scipy, soundfile, pyloudnorm
+python3 scripts/film/assemble.py track.json frames soundtrack.wav out      # ffmpeg
+python3 scripts/film/verify_video.py out/lumen-grove-1080p.mp4 track.json out/check
+```
+
 ## Features
 
 **Architecture**
