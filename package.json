@@ -1,0 +1,29 @@
+{
+  "name": "lumen-grove",
+  "version": "1.0.0",
+  "description": "Lumen Grove: a real-time 3D indoor botanical conservatory built with three.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/raycoding1-collab/garden.git"
+  },
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/raycoding1-collab/garden/issues"
+  },
+  "homepage": "https://github.com/raycoding1-collab/garden#readme",
+  "dependencies": {
+    "d3-delaunay": "^6.0.6",
+    "simplex-noise": "^4.0.3",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.2"
+  },
+  "private": true,
+  "type": "module"
+}
