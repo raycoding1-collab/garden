@@ -24,6 +24,7 @@ no 3D models and no image files.
 | ![The lagoon](renders/02-lagoon.jpg) | ![The floating isle](renders/03-floating-isle.jpg) |
 | ![Skywalk](renders/04-skywalk.jpg) | ![Canopy](renders/05-canopy.jpg) |
 | ![Dawn](renders/06-dawn.jpg) | ![Night](renders/07-night.jpg) |
+| ![Exterior](renders/08-exterior.jpg) | ![Beneath the island](renders/09-island-underside.jpg) |
 
 The full-resolution 3840 × 2160 renders are in [`renders/`](renders).
 
@@ -41,20 +42,28 @@ The full-resolution 3840 × 2160 renders are in [`renders/`](renders).
   handrails.
 
 **Water**
-- A floating island whose rock shader has emissive veins.
-- Seven ballistic waterfalls. Each stream is a solid sheet at the lip and breaks
-  into streaks further down.
+- A floating island of eroded, stratified rock: dipping ledges, crags,
+  secondary hanging spires, moss on the ledges, water stains, aerial roots, and
+  thin luminous fissures that glow at night.
+- Seven ballistic waterfalls. Each starts as a smooth sheet at the lip, then
+  splits into fingers and travelling clumps of aerated water, with frayed edges
+  and shed droplets.
 - A planar-reflection lagoon with ripples, impact rings, foam, sun glint and
   caustics.
 - A stepped cascade down the terraces, splash spray, and volumetric mist.
 
 **Planting**
-- Palms, tree ferns, broadleaf canopy trees and blossom trees.
+- Palms, broadleaf canopy trees and blossom trees.
+- Tree ferns with fibrous, scarred trunks and a skirt of dead fronds.
 - Bananas with wind-torn leaves, and clumping bamboo.
 - Monstera and alocasia, ferns, flowering shrubs in colour drifts, grasses and
   papyrus.
 - Hanging vines, water lilies and lotus.
 - A living green wall on the terrace faces.
+
+**Landscape**
+- The conservatory sits in parkland, ringed by a moat. Beyond it, rolling
+  forest rises to ridged mountains with aerial perspective.
 
 **Life**
 - Butterflies with procedural flight, fireflies at night, and dust motes that
@@ -98,12 +107,27 @@ URL options:
 - `#arrival|lagoon|skywalk|isle|terraces|canopy|exterior` sets the starting
   viewpoint.
 
-## Run it
+## Open it
+
+The quickest way needs no install and no server.
+
+1. Download [`standalone/Lumen-Grove.html`](standalone/Lumen-Grove.html). On
+   GitHub, open the file and use **Download raw file**.
+2. Double-click the file to open it in Chrome, Edge, Firefox or Safari.
+
+It is a single 0.8 MB file that works offline.
+
+The same file is also in [`docs/index.html`](docs/index.html), ready for GitHub
+Pages. To host it, go to the repository's **Settings → Pages** and choose this
+branch and the `/docs` folder.
+
+## Run it from source
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173
-npm run build    # static bundle in dist/
+npm run dev               # http://localhost:5173
+npm run build             # static bundle in dist/
+npm run build:standalone  # single-file build: standalone/ and docs/
 ```
 
 You need a browser with WebGL 2. Phones and small touch screens start on the
