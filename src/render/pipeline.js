@@ -267,7 +267,7 @@ export class Pipeline {
 			uniforms: {
 				tColor: { value: this.rtComp.texture }, toneMappingExposure: { value: 1 }, uTime: { value: 0 },
 				uVignette: { value: 0.32 }, uGrain: { value: 0.012 }, uSat: { value: 1.06 }, uWarm: { value: 0.03 },
-				uCA: { value: 0.012 }, uRes: { value: new THREE.Vector2() },
+				uCA: { value: 0.006 }, uRes: { value: new THREE.Vector2() },
 				uLookPow: { value: 1.22 }, uLookSat: { value: 1.25 }, uLift: { value: 0.0 }
 			},
 			vertexShader: VERT, fragmentShader: FINAL_FRAG, depthTest: false, depthWrite: false

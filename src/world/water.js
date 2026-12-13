@@ -302,12 +302,10 @@ export function buildWater( { reflectScale = 0.5, w = 1024, h = 1024 } = {} ) {
 	const casc = buildCascade();
 	group.add( casc );
 
-	// spray and mist
+	// splash spray (the mist itself is volumetric, see render/pipeline.js)
 	const sprite = softSpriteTexture();
 	const spray = buildSpray( defs, sprite );
 	group.add( spray.points );
-	const mist = buildMist( defs, sprite );
-	group.add( mist.points );
 
 	// stone coping around the lagoon (open at the back where rocks meet the water)
 	group.add( buildCoping() );
@@ -317,7 +315,7 @@ export function buildWater( { reflectScale = 0.5, w = 1024, h = 1024 } = {} ) {
 		setPixelSize( width, height, fov ) {
 
 			const s = height / ( 2 * Math.tan( THREE.MathUtils.degToRad( fov ) / 2 ) );
-			spray.uScale.value = s; mist.uScale.value = s;
+			spray.uScale.value = s;
 
 		},
 		setReflectSize( width, height ) {
@@ -344,18 +342,25 @@ varying float vEnd;
 varying vec3 vWP;
 ${GLSL_NOISE}
 void main() {
-	float flow = vUv.y - uTime * 1.0;
-	float n = vnoise( vec2( vUv.x * 9.0, flow * 3.0 ) ) * 0.55 + vnoise( vec2( vUv.x * 23.0, flow * 8.0 ) + 4.0 ) * 0.45;
-	float foam = smoothstep( 0.55 - vSlope * 0.45, 0.85, n ) * ( 0.25 + 0.75 * smoothstep( 0.15, 0.9, vSlope ) );
-	float edge = smoothstep( 0.0, 0.18, vUv.x ) * smoothstep( 1.0, 0.82, vUv.x );
+	float flow = vUv.y - uTime * 1.2;
+	float s1 = vnoise( vec2( vUv.x * 16.0, flow * 1.4 ) );
+	float s2 = vnoise( vec2( vUv.x * 38.0, flow * 3.5 ) + 4.0 );
+	float n = s1 * 0.6 + s2 * 0.4;
+	float steep = smoothstep( 0.12, 0.8, vSlope );
+	float foam = smoothstep( 0.62 - steep * 0.16, 0.84, n ) * ( 0.3 + 0.7 * steep );
+	float wob = ( vnoise( vec2( flow * 2.0, vUv.x * 3.0 + 7.0 ) ) - 0.5 ) * 0.22;
+	float edge = smoothstep( 0.02, 0.26, vUv.x + wob ) * smoothstep( 0.98, 0.74, vUv.x - wob );
 	vec3 V = normalize( cameraPosition - vWP );
-	vec3 water = vec3( 0.02, 0.07, 0.07 ) * ( uAmbient * 2.0 + uSunColor * 0.05 );
+	vec3 water = vec3( 0.015, 0.05, 0.05 ) * ( uAmbient * 2.0 + uSunColor * 0.05 );
 	float fres = pow( 1.0 - max( V.y, 0.0 ), 4.0 );
-	water += uAmbient * 0.9 * fres;
-	vec3 foamCol = vec3( 0.95 ) * ( uAmbient * 1.5 + uSunColor * 0.14 * ( 0.4 + 0.6 * max( uSunDirW.y, 0.0 ) ) );
+	water += uAmbient * 0.7 * fres;
+	vec3 H = normalize( uSunDirW + V );
+	float glint = pow( max( dot( vec3( ( s1 - 0.5 ) * 0.6, 1.0, ( s2 - 0.5 ) * 0.6 ), H ), 0.0 ), 60.0 );
+	water += uSunColor * glint * 0.4 * ( 1.0 - uNight );
+	vec3 foamCol = vec3( 0.96 ) * ( uAmbient * 1.6 + uSunColor * 0.15 * ( 0.4 + 0.6 * max( uSunDirW.y, 0.0 ) ) );
 	vec3 col = mix( water, foamCol, foam );
 	col += vec3( 0.4, 0.95, 0.85 ) * uNight * 0.25 * foam;
-	float a = ( 0.55 + 0.45 * foam ) * edge * ( 1.0 - smoothstep( 0.85, 1.0, vEnd ) );
+	float a = ( 0.26 + 0.6 * foam ) * edge * ( 1.0 - smoothstep( 0.85, 1.0, vEnd ) );
 	gl_FragColor = vec4( col, a );
 }
 `;
@@ -479,6 +484,7 @@ function buildSpray( defs, sprite ) {
 				vA = ( 1.0 - tt / life ) * step( position.y + 0.001, p.y + 0.002 );
 				vec4 mv = viewMatrix * modelMatrix * vec4( p, 1.0 );
 				gl_PointSize = clamp( ( 0.05 + aVel.w * 0.08 ) * uScale / - mv.z, 1.0, 24.0 );
+				vA *= smoothstep( 2.0, 6.0, - mv.z ); // no big discs right in front of the lens
 				gl_Position = projectionMatrix * mv;
 			}`,
 		fragmentShader: /* glsl */`
@@ -494,72 +500,6 @@ function buildSpray( defs, sprite ) {
 	const points = new THREE.Points( g, mat );
 	points.frustumCulled = false;
 	points.renderOrder = 7;
-	points.userData.noEnv = true;
-	return { points, uScale };
-
-}
-
-function buildMist( defs, sprite ) {
-
-	const rng = new RNG( 19 );
-	const per = 46;
-	const extra = 0; // the cascade foot relies on volumetric mist
-	const n = defs.length * per + extra;
-	const a0 = new Float32Array( n * 3 ), a1 = new Float32Array( n * 4 );
-	let k = 0;
-	const put = ( x, y, z, spread ) => {
-
-		const ang = rng.next() * Math.PI * 2, r = rng.next() * spread;
-		a0[ k * 3 ] = x + Math.cos( ang ) * r; a0[ k * 3 + 1 ] = y; a0[ k * 3 + 2 ] = z + Math.sin( ang ) * r;
-		a1[ k * 4 ] = Math.cos( ang ) * 0.5; a1[ k * 4 + 1 ] = 0.6 + rng.next() * 1.1; a1[ k * 4 + 2 ] = Math.sin( ang ) * 0.5;
-		a1[ k * 4 + 3 ] = rng.next();
-		k ++;
-
-	};
-
-	for ( const d of defs ) for ( let i = 0; i < per; i ++ ) put( d.ix, LAGOON.level + 0.2, d.iz, d.width * 0.8 );
-	for ( let i = 0; i < extra; i ++ ) put( 2.6 + rng.range( - 2, 2 ), LAGOON.level + 0.3 + rng.next() * 3, - 11 + rng.range( - 2, 2 ), 2 );
-	const g = new THREE.BufferGeometry();
-	g.setAttribute( 'position', new THREE.BufferAttribute( a0, 3 ) );
-	g.setAttribute( 'aVel', new THREE.BufferAttribute( a1, 4 ) );
-	const uScale = { value: 800 };
-	const mat = new THREE.ShaderMaterial( {
-		uniforms: { uTime: U.uTime, uScale, uMap: { value: sprite }, uSunColor: U.uSunColor, uAmbient: U.uAmbient, uNight: U.uNight },
-		vertexShader: /* glsl */`
-			attribute vec4 aVel;
-			uniform float uTime; uniform float uScale;
-			varying float vA;
-			varying float vSeed;
-			void main() {
-				vSeed = aVel.w;
-				float life = 7.0 + aVel.w * 6.0;
-				float ph = fract( uTime / life + aVel.w * 7.31 );
-				float tt = ph * life;
-				vec3 p = position + vec3( aVel.x * tt, aVel.y * tt, aVel.z * tt );
-				vA = smoothstep( 0.0, 0.15, ph ) * ( 1.0 - smoothstep( 0.5, 1.0, ph ) );
-				vec4 mv = viewMatrix * modelMatrix * vec4( p, 1.0 );
-				float ps = ( 1.1 + ph * 2.4 ) * uScale / - mv.z;
-				vA *= smoothstep( 300.0, 120.0, ps ); // fade sprites that fill the screen near the camera
-				gl_PointSize = clamp( ps, 1.0, 300.0 );
-				gl_Position = projectionMatrix * mv;
-			}`,
-		fragmentShader: /* glsl */`
-			uniform sampler2D uMap; uniform vec3 uSunColor; uniform vec3 uAmbient; uniform float uNight; uniform float uTime;
-			varying float vA;
-			varying float vSeed;
-			${GLSL_NOISE}
-			void main() {
-				float m = texture2D( uMap, gl_PointCoord ).r;
-				vec2 nq = gl_PointCoord * 2.6 + vSeed * 37.0 + vec2( uTime * 0.04, - uTime * 0.03 );
-				m *= smoothstep( 0.25, 0.85, vnoise( nq ) * 0.65 + vnoise( nq * 2.3 + 5.0 ) * 0.35 + 0.1 );
-				vec3 c = vec3( 0.95, 0.97, 1.0 ) * ( uAmbient * 1.6 + uSunColor * 0.12 ) + vec3( 0.25, 0.6, 0.55 ) * uNight * 0.3;
-				gl_FragColor = vec4( c, m * vA * 0.06 );
-			}`,
-		transparent: true, depthWrite: false
-	} );
-	const points = new THREE.Points( g, mat );
-	points.frustumCulled = false;
-	points.renderOrder = 8;
 	points.userData.noEnv = true;
 	return { points, uScale };
 

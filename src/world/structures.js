@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { A, B, WALK, ISLAND, roofH, ellD } from '../core/config.js';
 import { RNG, fbm2, noise2, noise3 } from '../core/rng.js';
 import { taperedTube, cubicPts, merge } from '../core/geom.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeGlassMaterial, registerNight } from './roof.js';
 import { GLSL_NOISE } from '../core/glsl.js';
 import { U } from '../core/materials.js';
@@ -435,12 +436,32 @@ export function buildIsland() {
 	const cables = new THREE.Mesh( merge( cg, [ 'position', 'normal' ] ), steel );
 	group.add( cables );
 
-	// a lantern of light at the tip
-	const lanternMat = new THREE.MeshStandardMaterial( { color: 0x0a0a0a, emissive: new THREE.Color( 0.55, 1.0, 0.85 ), emissiveIntensity: 1.5 } );
-	registerNight( lanternMat, 14, 1.5 );
-	const lantern = new THREE.Mesh( new THREE.SphereGeometry( 0.55, 24, 16 ), lanternMat );
-	lantern.scale.set( 1, 1.5, 1 );
-	lantern.position.set( cx, ISLAND.tip - 1.6, cz );
+	// a faceted crystal pendant of light at the tip, with a few satellite shards
+	const lanternMat = new THREE.MeshStandardMaterial( {
+		color: 0x16302c, roughness: 0.12, metalness: 0.35, flatShading: true,
+		emissive: new THREE.Color( 0.45, 1.0, 0.85 ), emissiveIntensity: 0.6
+	} );
+	registerNight( lanternMat, 12, 0.6 );
+	const crystals = [];
+	const shard = ( r, h, x, y, z, tilt, yaw ) => {
+
+		const g = new THREE.OctahedronGeometry( 1, 0 );
+		g.scale( r, h, r );
+		g.rotateZ( tilt );
+		g.rotateY( yaw );
+		g.translate( x, y, z );
+		crystals.push( g );
+
+	};
+
+	const ty = ISLAND.tip - 0.35;
+	shard( 0.42, 1.55, 0, - 1.25, 0, 0, 0.3 );
+	shard( 0.2, 0.75, 0.42, - 0.55, 0.1, 0.45, 1.1 );
+	shard( 0.16, 0.6, - 0.36, - 0.5, 0.22, - 0.5, 2.0 );
+	shard( 0.14, 0.5, 0.05, - 0.45, - 0.4, 0.3, - 1.2 );
+	const lantern = new THREE.Mesh( merge( crystals, [ 'position', 'normal' ] ), lanternMat );
+	lantern.position.set( cx, ty, cz );
+	lantern.castShadow = true;
 	group.add( lantern );
 
 	return { group, veinI };
@@ -468,8 +489,8 @@ export function buildExterior() {
 				if ( d < 0.985 ) discard;
 				float dist = ( d - 1.0 ) * ${( ( A + B ) / 2 ).toFixed( 1 )};
 				float n = fbm3( vWP.xz * 0.08 );
-				vec3 lawn = mix( vec3( 0.06, 0.11, 0.035 ), vec3( 0.12, 0.18, 0.05 ), n );
-				lawn = mix( lawn, vec3( 0.16, 0.17, 0.08 ), smoothstep( 0.6, 0.8, vnoise( vWP.xz * 0.02 ) ) * 0.5 );
+				vec3 lawn = mix( vec3( 0.035, 0.075, 0.025 ), vec3( 0.075, 0.13, 0.04 ), n );
+				lawn = mix( lawn, vec3( 0.1, 0.12, 0.05 ), smoothstep( 0.6, 0.8, vnoise( vWP.xz * 0.02 ) ) * 0.4 );
 				vec2 tl = vWP.xz / 1.2; vec2 tf = abs( fract( tl ) - 0.5 );
 				float seam = smoothstep( 0.48, 0.495, max( tf.x, tf.y ) );
 				vec3 stone = vec3( 0.55, 0.54, 0.51 ) * ( 0.95 + 0.1 * n ) * ( 1.0 - seam * 0.35 );
@@ -523,8 +544,63 @@ export function buildExterior() {
 	hg.setAttribute( 'position', new THREE.Float32BufferAttribute( hp, 3 ) );
 	hg.setIndex( hi );
 	hg.computeVertexNormals();
-	const hills = new THREE.Mesh( hg, new THREE.MeshStandardMaterial( { color: 0x1d2a22, roughness: 1, side: THREE.DoubleSide } ) );
+	const hills = new THREE.Mesh( hg, new THREE.MeshStandardMaterial( { color: 0x14241b, roughness: 1, side: THREE.DoubleSide } ) );
 	group.add( hills );
+
+	// parkland trees around the conservatory (simple rounded crowns)
+	const rng = new RNG( 777 );
+	const crownGeo = mergeVertices( new THREE.IcosahedronGeometry( 1, 3 ).deleteAttribute( 'normal' ).deleteAttribute( 'uv' ) );
+	{
+
+		const p = crownGeo.getAttribute( 'position' );
+		const v = new THREE.Vector3();
+		for ( let i = 0; i < p.count; i ++ ) {
+
+			v.fromBufferAttribute( p, i );
+			const k = 1 + 0.22 * noise3( v.x * 1.7, v.y * 1.7, v.z * 1.7 ) + 0.08 * noise3( v.x * 4, v.y * 4, v.z * 4 );
+			v.multiplyScalar( k );
+			if ( v.y < - 0.2 ) v.y = - 0.2 + ( v.y + 0.2 ) * 0.4;
+			p.setXYZ( i, v.x, v.y, v.z );
+
+		}
+
+		crownGeo.computeVertexNormals();
+
+	}
+
+	const trunkGeo = new THREE.CylinderGeometry( 0.12, 0.2, 1, 6 );
+	trunkGeo.translate( 0, 0.5, 0 );
+	const crownMat = new THREE.MeshStandardMaterial( { color: 0xffffff, roughness: 0.95 } );
+	const trunkMat = new THREE.MeshStandardMaterial( { color: 0x3a2f26, roughness: 0.9 } );
+	const spots = [];
+	for ( let i = 0; i < 20000 && spots.length < 520; i ++ ) {
+
+		const ang = rng.next() * Math.PI * 2;
+		const ring = 1.42 + Math.pow( rng.next(), 1.6 ) * 3.2;
+		const x = Math.cos( ang ) * A * ring, z = Math.sin( ang ) * B * ring;
+		if ( z > 0 && Math.abs( x ) < 14 ) continue; // approach avenue
+		if ( spots.some( ( [ sx, sz, sr ] ) => ( sx - x ) ** 2 + ( sz - z ) ** 2 < ( sr + 4 ) ** 2 ) ) continue;
+		spots.push( [ x, z, rng.range( 2.6, 5.5 ) ] );
+
+	}
+
+	const crowns = new THREE.InstancedMesh( crownGeo, crownMat, spots.length );
+	const trunks = new THREE.InstancedMesh( trunkGeo, trunkMat, spots.length );
+	const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), col = new THREE.Color();
+	spots.forEach( ( [ x, z, r ], i ) => {
+
+		const th = r * rng.range( 0.55, 0.9 );
+		q.setFromAxisAngle( new THREE.Vector3( 0, 1, 0 ), rng.next() * 6.28 );
+		trunks.setMatrixAt( i, m.compose( ps.set( x, 0, z ), q, sc.set( 1 + r * 0.1, th + r * 0.4, 1 + r * 0.1 ) ) );
+		crowns.setMatrixAt( i, m.compose( ps.set( x, th + r * 0.55, z ), q, sc.set( r, r * rng.range( 0.75, 1.0 ), r ) ) );
+		const g = rng.next();
+		crowns.setColorAt( i, col.setRGB( 0.05 + 0.04 * g, 0.1 + 0.07 * g, 0.035 + 0.02 * g ) );
+
+	} );
+	crowns.castShadow = true; crowns.receiveShadow = true;
+	trunks.castShadow = true;
+	crowns.name = 'parkTrees';
+	group.add( crowns, trunks );
 	return group;
 
 }

@@ -8,28 +8,28 @@ export const TIMES = {
 		label: 'Dawn', elev: 9, azim: 118,
 		sunColor: '#ffb27f', sunInt: 6.5, turb: 5.5, rayleigh: 2.4, mieC: 0.006, mieG: 0.86, skyGain: 1.7,
 		hemiSky: '#9fb2d6', hemiGround: '#24331d', hemiInt: 0.35, envInt: 0.85,
-		exposure: 1.05, fog: 0.0032, fogAmb: '#7f8cab', mist: 0.035, vol: 1.25, night: 0,
+		exposure: 1.05, fog: 0.0032, fogAmb: '#7f8cab', mist: 0.05, vol: 1.25, night: 0,
 		clouds: 0.38, grade: { sat: 1.06, warm: 0.05 }
 	},
 	day: {
 		label: 'Midday', elev: 62, azim: 165,
 		sunColor: '#fff3e0', sunInt: 8.5, turb: 2.2, rayleigh: 1.2, mieC: 0.004, mieG: 0.8, skyGain: 1.3,
 		hemiSky: '#bcd4f2', hemiGround: '#2d3b20', hemiInt: 0.45, envInt: 1.0,
-		exposure: 0.92, fog: 0.0018, fogAmb: '#a9bccf', mist: 0.025, vol: 0.9, night: 0,
+		exposure: 0.92, fog: 0.0018, fogAmb: '#a9bccf', mist: 0.035, vol: 0.9, night: 0,
 		clouds: 0.3, grade: { sat: 1.04, warm: 0.0 }
 	},
 	golden: {
 		label: 'Golden hour', elev: 27, azim: 205,
 		sunColor: '#ffc787', sunInt: 9.0, turb: 4.2, rayleigh: 1.9, mieC: 0.0055, mieG: 0.88, skyGain: 1.1,
 		hemiSky: '#a9bad6', hemiGround: '#2a361d', hemiInt: 0.2, envInt: 0.85,
-		exposure: 1.0, fog: 0.0026, fogAmb: '#8794a6', mist: 0.03, vol: 1.15, night: 0,
+		exposure: 1.0, fog: 0.0026, fogAmb: '#8794a6', mist: 0.045, vol: 1.15, night: 0,
 		clouds: 0.34, grade: { sat: 1.07, warm: 0.04 }
 	},
 	night: {
 		label: 'Night', elev: 38, azim: 140, // moon
 		sunColor: '#9fb6ff', sunInt: 0.7, turb: 1.0, rayleigh: 0.2, mieC: 0.001, mieG: 0.7, skyGain: 1.0,
 		hemiSky: '#1b2a4a', hemiGround: '#080c08', hemiInt: 0.16, envInt: 0.7,
-		exposure: 1.25, fog: 0.004, fogAmb: '#1c2a3a', mist: 0.05, vol: 1.6, night: 1,
+		exposure: 1.25, fog: 0.004, fogAmb: '#1c2a3a', mist: 0.07, vol: 1.6, night: 1,
 		clouds: 0.18, grade: { sat: 1.0, warm: - 0.02 }
 	}
 };

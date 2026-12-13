@@ -370,8 +370,19 @@ function makeTerrainMaterial( pathTex ) {
 				vec2 vc = voronoi2( gq * 3.2 );
 				vec2 vc2 = voronoi2( gq * 7.5 + 3.7 );
 				float leafT = vc.y * 0.6 + vc2.y * 0.4;
-				vec3 gw = mix( vec3( 0.03, 0.075, 0.02 ), vec3( 0.13, 0.22, 0.05 ), leafT );
-				gw = mix( gw, vec3( 0.2, 0.26, 0.07 ), step( 0.93, vc2.y ) * 0.6 );
+				// planted drifts of species, swept diagonally across the wall (Blanc-style vertical garden)
+				float band = fbm3( vec2( gq.x * 0.05 + gq.y * 0.09, gq.y * 0.06 - gq.x * 0.02 ) + 11.0 );
+				vec3 sA = mix( vec3( 0.03, 0.075, 0.022 ), vec3( 0.12, 0.22, 0.05 ), leafT );   // deep green
+				vec3 sB = mix( vec3( 0.1, 0.17, 0.03 ), vec3( 0.3, 0.4, 0.08 ), leafT );       // lime
+				vec3 sC = mix( vec3( 0.06, 0.03, 0.025 ), vec3( 0.2, 0.08, 0.07 ), leafT );    // copper-burgundy
+				vec3 sD = mix( vec3( 0.07, 0.1, 0.075 ), vec3( 0.22, 0.28, 0.21 ), leafT );    // silver
+				vec3 gw = sA;
+				gw = mix( gw, sB, smoothstep( 0.47, 0.5, band ) * ( 1.0 - smoothstep( 0.56, 0.59, band ) ) );
+				gw = mix( gw, sC, smoothstep( 0.635, 0.655, band ) * ( 1.0 - smoothstep( 0.675, 0.695, band ) ) );
+				gw = mix( gw, sD, smoothstep( 0.34, 0.37, band ) * ( 1.0 - smoothstep( 0.41, 0.44, band ) ) );
+				// sparse blooms
+				float bloom = step( 0.965, fract( vc2.y * 7.31 ) ) * step( 0.5, band ) * step( vc2.x, 0.32 );
+				gw = mix( gw, mix( vec3( 0.75, 0.25, 0.45 ), vec3( 0.85, 0.8, 0.7 ), step( 0.6, fract( band * 13.0 ) ) ), bloom * 0.85 );
 				gw *= 0.55 + 0.45 * smoothstep( 0.75, 0.15, vc.x );
 				gw *= 0.75 + 0.25 * smoothstep( 0.8, 0.2, vc2.x );
 				rock = mix( rock, gw, gwMask );
