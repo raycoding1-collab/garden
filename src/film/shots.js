@@ -24,7 +24,8 @@ export const SHOT_DEFS = [
 	{
 		// skimming the water between two falls, into the backlit curtain
 		name: 'between-the-falls', dur: 9, tod: 'golden', ease: [ 0.15, 0.2 ],
-		p: [ [ 1.25, 0.75, 17.0 ], [ 0.9, 0.6, 13.6 ], [ 0.3, 0.6, 9.5 ] ],
+		// over the overlook pier's glass rail (top at y 1.15, z 14.0), then down to skim the water
+		p: [ [ 1.25, 1.75, 17.6 ], [ 1.05, 1.6, 14.2 ], [ 0.7, 0.85, 12.0 ], [ 0.3, 0.6, 9.2 ] ],
 		t: [ [ - 0.5, 6, - 6 ], [ - 2, 8.5, - 9 ] ], fov: 54
 	},
 	{

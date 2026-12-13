@@ -306,6 +306,20 @@ async function still( { p, t, fov = 50, tod = 'golden', todTo, k = 0, time = 10,
 
 }
 
+// what is under pixel (px, py) of shot i at local time u (debugging)
+function pick( i, u, px, py ) {
+
+	const { camera, scene } = app();
+	placeCamera( shots[ i ], u );
+	const rc = new THREE.Raycaster();
+	rc.setFromCamera( new THREE.Vector2( px / opts.w * 2 - 1, 1 - py / opts.h * 2 ), camera );
+	return rc.intersectObjects( scene.children, true ).slice( 0, 4 ).map( h => ( {
+		name: h.object.name || h.object.type, parent: h.object.parent && h.object.parent.name, d: + h.distance.toFixed( 2 ),
+		p: h.point.toArray().map( v => + v.toFixed( 2 ) ), geo: h.object.geometry && h.object.geometry.type, inst: h.instanceId
+	} ) );
+
+}
+
 async function renderShotFrame( i, u, type, quality ) {
 
 	const info = shotFrame( i, u );
@@ -314,7 +328,7 @@ async function renderShotFrame( i, u, type, quality ) {
 
 }
 
-window.__film = { setup, frame, shotFrame, renderFrame, renderShotFrame, still, locate, timeline, cameraTrack, probe, shots, get duration() {
+window.__film = { setup, pick, frame, shotFrame, renderFrame, renderShotFrame, still, locate, timeline, cameraTrack, probe, shots, get duration() {
 
 	return duration;
 
