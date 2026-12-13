@@ -46,7 +46,7 @@ if ( TIMES[ params.get( 't' ) ] ) state.time = params.get( 't' );
 export const VIEWS = {
 	arrival: { label: 'Arrival', p: [ 0, 4.4, 47 ], t: [ 0, 11.5, 2 ] },
 	lagoon: { label: 'Lagoon', p: [ 10.2, 1.35, 13.6 ], t: [ - 3, 6.8, - 2 ] },
-	skywalk: { label: 'Skywalk', p: [ - 17, 13.8, 20 ], t: [ 2, 12, 0 ] },
+	skywalk: { label: 'Skywalk', p: [ - 4.5, 13.8, 23.7 ], t: [ 9, 12.5, 11.2 ] },
 	isle: { label: 'Floating Isle', p: [ - 25, 5, 17 ], t: [ 0, 13.5, 2 ] },
 	terraces: { label: 'Cloud Terraces', p: [ 7, 3.2, - 7 ], t: [ - 2, 12.5, - 32 ] },
 	canopy: { label: 'Canopy', p: [ - 30, 26, 30 ], t: [ 0, 6, - 4 ] },
