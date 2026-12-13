@@ -244,7 +244,7 @@ export class Pipeline {
 				tDepth: { value: this.depthTex }, tShadow: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() },
 				uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
 				uSunDir: { value: new THREE.Vector3( 0, 1, 0 ) }, uSunColor: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() },
-				uDensity: { value: 0.009 }, uOutDensity: { value: 0.0015 }, uMist: { value: 0.05 }, uTime: { value: 0 },
+				uDensity: { value: 0.009 }, uOutDensity: { value: 0.00045 }, uMist: { value: 0.05 }, uTime: { value: 0 },
 				uMaxDist: { value: 220 }, uHasShadow: { value: 0 }, uRes: { value: new THREE.Vector2() }
 			},
 			vertexShader: VERT, fragmentShader: VOL_FRAG, depthTest: false, depthWrite: false

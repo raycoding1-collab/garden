@@ -5,7 +5,7 @@ import { setMaxAnisotropy } from './core/textures.js';
 import { WALK, ellD, roofH } from './core/config.js';
 import { buildTerrain, heightAt } from './world/terrain.js';
 import { buildRoof, nightMaterials } from './world/roof.js';
-import { buildColumns, buildSkywalk, buildIsland, buildExterior } from './world/structures.js';
+import { buildColumns, buildSkywalk, buildIsland, buildExterior, HAZE } from './world/structures.js';
 import { buildWater } from './world/water.js';
 import { buildFlora } from './world/flora.js';
 import { buildLife } from './world/life.js';
@@ -143,7 +143,10 @@ function applyTime( p ) {
 	scene.environmentIntensity = p.envInt;
 	for ( const n of nightMaterials ) n.mat.emissiveIntensity = n.dayIntensity + ( n.intensity - n.dayIntensity ) * p.night;
 	if ( world.roof ) world.roof.fritMat.emissive.set( p.sunColor ).multiplyScalar( 0.09 * p.sunInt * Math.max( 0, Math.sin( THREE.MathUtils.degToRad( p.elev ) ) ) * ( 1 - p.night ) + 0.02 );
-	if ( world.island ) world.island.veinI.value = 0.35 + 2.6 * p.night;
+	if ( world.island ) world.island.veinI.value = 0.1 + 2.5 * p.night;
+	// aerial perspective for the landscape: the horizon sky's tint, warmer toward the sun
+	HAZE.uHaze.value.set( p.fogAmb ).multiplyScalar( p.skyGain * ( 2.6 - 2.3 * p.night ) );
+	HAZE.uSunHaze.value.set( p.sunColor ).multiplyScalar( p.sunInt * 0.12 * ( 1 - p.night ) );
 	if ( world.life ) world.life.apply( p );
 	const sunC = new THREE.Color( p.sunColor ).multiplyScalar( p.sunInt * p.vol * 0.13 );
 	pipeline.setAtmosphere( { density: p.fog, mist: p.mist, sunColor: sunC, amb: new THREE.Color( p.fogAmb ).multiplyScalar( 0.12 + 0.3 * p.hemiInt ) } );

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { A, B, LAGOON, ISLAND, WALK, ellD, lagoonSD, lagoonR, roofH } from '../core/config.js';
-import { RNG, SpatialHash, fbm2, noise2, smoothstep, shuffle } from '../core/rng.js';
+import { RNG, SpatialHash, fbm2, noise2, noise3, smoothstep, shuffle } from '../core/rng.js';
+import { GLSL_NOISE, GLSL_BUMP } from '../core/glsl.js';
 import { makeFoliage, setupFoliageMesh, registerFoliage } from '../core/materials.js';
 import { taperedTube, frondGeometry, bladeGeometry, cubicPts, merge } from '../core/geom.js';
 import * as TX from '../core/textures.js';
@@ -10,6 +11,49 @@ import { BACK_GAP } from './water.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
 const _c = new THREE.Color();
+
+// ---------------------------------------------------------------------------
+// Tree fern trunk: fibrous root mantle with a lattice of old frond-base scars
+// ---------------------------------------------------------------------------
+function treeFernTrunkMaterial( map ) {
+
+	const mat = new THREE.MeshStandardMaterial( { map, roughness: 0.95 } );
+	mat.onBeforeCompile = ( s ) => {
+
+		s.vertexShader = s.vertexShader.replace( '#include <common>', '#include <common>\nvarying vec3 vTP;' )
+			.replace( '#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTP = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;' );
+		s.fragmentShader = s.fragmentShader.replace( '#include <common>', `#include <common>
+				varying vec3 vTP;
+				float tH = 0.0;
+				${GLSL_NOISE}
+				${GLSL_BUMP}` )
+			.replace( '#include <map_fragment>', /* glsl */`
+				vec2 tu = vMapUv;
+				vec2 g = vec2( tu.x * 6.0 + tu.y * 2.6, tu.x * 6.0 - tu.y * 2.6 );
+				vec2 gf = fract( g ) - 0.5;
+				float present = step( 0.3, hash12( floor( g ) ) );
+				vec2 jit = ( hash22( floor( g ) + 3.0 ) - 0.5 ) * 0.22;
+				float sc = length( ( gf + jit + ( vec2( vnoise( g * 2.3 ), vnoise( g * 2.3 + 5.0 ) ) - 0.5 ) * 0.25 ) * vec2( 1.25, 0.85 ) );
+				float scar = ( 1.0 - smoothstep( 0.12, 0.22, sc ) ) * present;
+				float rim = smoothstep( 0.1, 0.18, sc ) * ( 1.0 - smoothstep( 0.2, 0.3, sc ) ) * present;
+				float hairN = vnoise( vec2( tu.x * 90.0, tu.y * 22.0 ) ) * 0.6 + vnoise( vec2( tu.x * 230.0, tu.y * 55.0 ) ) * 0.4;
+				vec3 col = mix( vec3( 0.026, 0.019, 0.014 ), vec3( 0.1, 0.064, 0.036 ), hairN );
+				col *= 0.75 + 0.5 * vnoise3( vTP * 1.3 );
+				col = mix( col, vec3( 0.085, 0.07, 0.055 ), scar * 0.6 );
+				col = mix( col, vec3( 0.02, 0.015, 0.011 ), rim * 0.35 );
+				float mo = smoothstep( 0.55, 0.75, vnoise3( vTP * 2.5 ) ) * ( 1.0 - smoothstep( 0.6, 2.4, tu.y ) );
+				col = mix( col, vec3( 0.055, 0.09, 0.022 ), mo * 0.75 );
+				diffuseColor.rgb = col;
+				tH = scar * 0.012 - rim * 0.005 + hairN * 0.008;` )
+			.replace( '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+				normal = perturbNormalH( - vViewPosition, normal, tH );` );
+
+	};
+
+	mat.customProgramCacheKey = () => 'treefern-trunk-v1';
+	return mat;
+
+}
 
 // ---------------------------------------------------------------------------
 // Instanced batch helper
@@ -637,6 +681,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 		palm: TX.palmFrondTexture(),
 		fern: TX.fernFrondTexture( 21, { hue: 100, sat: 50, lum: 30 } ),
 		fernDark: TX.fernFrondTexture( 23, { hue: 112, sat: 44, lum: 22 } ),
+		fernDead: TX.fernFrondTexture( 27, { hue: 32, sat: 34, lum: 17 } ),
 		monstera: TX.monsteraTextures(),
 		alocasia: TX.alocasiaTextures(),
 		leafA: TX.leafClusterTexture( 51, { hue: 108, sat: 48, lum: 24 } ),
@@ -660,6 +705,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	const F = {
 		palm: registerFoliage( makeFoliage( { map: T.palm, sway: 0.22, flutter: 0.015, transl: 0.7, roughness: 0.55 } ) ),
 		treeFern: registerFoliage( makeFoliage( { map: T.fernDark, sway: 0.16, flutter: 0.012, transl: 0.8, roughness: 0.7 } ) ),
+		treeFernDead: registerFoliage( makeFoliage( { map: T.fernDead, sway: 0.04, flutter: 0.003, transl: 0.3, roughness: 0.85 } ) ),
 		fern: registerFoliage( makeFoliage( { map: T.fern, sway: 0.08, flutter: 0.01, transl: 0.85, roughness: 0.7 } ) ),
 		monstera: registerFoliage( makeFoliage( { map: T.monstera.map, normalMap: T.monstera.normalMap, sway: 0.05, flutter: 0.008, transl: 0.45, roughness: 0.38, normalScale: 0.9 } ) ),
 		alocasia: registerFoliage( makeFoliage( { map: T.alocasia.map, normalMap: T.alocasia.normalMap, sway: 0.05, flutter: 0.008, transl: 0.35, roughness: 0.35, normalScale: 1.0 } ) ),
@@ -844,14 +890,26 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 		frondGeometry( { segs: 14, width: 0.14, start: 1.0, droop: 1.0, fold: 0.25 } )
 	];
 	const tfB = tfGeos.map( ( g, i ) => new Batch( 'treeFernFronds' + i, g, F.treeFern ) );
+	// the skirt of dead fronds that hangs below a tree fern's crown
+	const tfDead = new Batch( 'treeFernDead', frondGeometry( { segs: 10, width: 0.075, start: - 1.2, droop: 0.35, fold: 1.15, twist: 0.9 } ), F.treeFernDead );
 	const tfTrunks = [];
+	const rngDead = new RNG( 4242 );
 	const addTreeFern = ( x, y, z, H ) => {
 
 		const lean = new THREE.Vector3( rng.range( - 1, 1 ), 0, rng.range( - 1, 1 ) ).normalize().multiplyScalar( H * rng.range( 0.05, 0.15 ) );
 		const base = new THREE.Vector3( x, y - 0.1, z );
 		const topP = base.clone().add( new THREE.Vector3( lean.x, H, lean.z ) );
 		const pts = cubicPts( base, base.clone().add( new THREE.Vector3( 0, H * 0.5, 0 ) ), topP.clone().add( new THREE.Vector3( 0, - H * 0.3, 0 ) ), topP, 8 );
-		tfTrunks.push( taperedTube( pts, pts.map( ( _, i ) => 0.2 - 0.04 * i / 8 + 0.08 * Math.exp( - i ) ), 8, { vScale: 0.7 } ) );
+		tfTrunks.push( taperedTube( pts, pts.map( ( _, i ) => 0.2 - 0.04 * i / 8 + 0.08 * Math.exp( - i ) ), 12, { vScale: 0.7 } ) );
+		// (own random stream, so the rest of the planting keeps its layout)
+		const nd = rngDead.int( 9, 14 );
+		for ( let i = 0; i < nd; i ++ ) {
+
+			const k = rngDead.range( 0.75, 1.15 );
+			tfDead.add( topP.clone().add( new THREE.Vector3( 0, - 0.08, 0 ) ), i / nd * 6.28 + rngDead.range( - 0.3, 0.3 ), rngDead.range( 1.0, 1.7 ) * Math.min( 1, H / 4 ), { roll: rngDead.range( - 0.6, 0.6 ), tilt: rngDead.range( - 0.1, 0.25 ), color: _c.setRGB( k, k * rngDead.range( 0.9, 1.0 ), k * rngDead.range( 0.8, 1.0 ) ).clone() } );
+
+		}
+
 		const n = rng.int( 10, 14 );
 		for ( let i = 0; i < n; i ++ ) {
 
@@ -871,10 +929,26 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	}, 1.7, bigHash );
 	for ( const [ x, z ] of tfSpots ) addTreeFern( x, heightAt( x, z ), z, Math.min( roofH( x, z ) - heightAt( x, z ) - 4, rng.range( 2.8, 6.5 ) ) );
 	for ( const [ x, z, y ] of islandScatter( rng, 5, 3, 8.5, 2.2, islandHash ) ) addTreeFern( x, y, z, rng.range( 2, 3.6 ) );
-	const tft = new THREE.Mesh( merge( tfTrunks ), barkDarkMat );
+	const tftGeo = merge( tfTrunks );
+	{
+
+		// knobbly, irregular trunk surface
+		const P = tftGeo.attributes.position, Nn = tftGeo.attributes.normal;
+		for ( let i = 0; i < P.count; i ++ ) {
+
+			const x = P.getX( i ), y = P.getY( i ), z = P.getZ( i );
+			const d = 0.03 * noise3( x * 3.5, y * 3.5, z * 3.5 ) + 0.014 * noise3( x * 10, y * 10 + 3, z * 10 );
+			P.setXYZ( i, x + Nn.getX( i ) * d, y + Nn.getY( i ) * d, z + Nn.getZ( i ) * d );
+
+		}
+
+	}
+
+	const tft = new THREE.Mesh( tftGeo, treeFernTrunkMaterial( T.barkDark ) );
 	tft.castShadow = true; tft.receiveShadow = true; tft.name = 'treeFernTrunks';
 	group.add( tft );
 	tfB.forEach( b => meshes.push( b ) );
+	meshes.push( tfDead );
 	onProgress( 0.6 );
 
 	// ---------------- bananas: big paddle leaves along paths and the lagoon
