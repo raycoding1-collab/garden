@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lumen Grove</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Lumen Grove: a real-time 3D indoor botanical conservatory with waterfalls, terraced cloud forest and volumetric light.">
+<style>html,body{margin:0;height:100%;background:#070b09;color:#e8f2ea;font:13px system-ui,sans-serif}#m{display:grid;place-items:center;height:100%;letter-spacing:.35em;text-transform:uppercase}</style>
+</head>
+<body>
+<div id="m">Lumen Grove</div>
+<script>
+// Loads the full single-file build from the public GitHub repository (pinned commit).
+fetch( 'https://raw.githubusercontent.com/raycoding1-collab/garden/24b5a2a1ed6b0c5c08d32c8a79fb9537ac42fa2e/docs/index.html' )
+	.then( ( r ) => { if ( ! r.ok ) throw new Error( 'HTTP ' + r.status ); return r.text(); } )
+	.then( ( html ) => { document.open(); document.write( html ); document.close(); } )
+	.catch( ( e ) => { document.getElementById( 'm' ).textContent = 'Could not load Lumen Grove (' + e.message + ')'; } );
+</script>
+</body>
+</html>

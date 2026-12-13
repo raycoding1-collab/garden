@@ -109,7 +109,10 @@ URL options:
 
 ## Open it
 
-The quickest way needs no install and no server.
+**Live:** [huggingface.co/spaces/Rayexy/lumen-grove](https://huggingface.co/spaces/Rayexy/lumen-grove)
+(full screen: [rayexy-lumen-grove.static.hf.space](https://rayexy-lumen-grove.static.hf.space)).
+
+To run it offline, use the single file below. It needs no install and no server.
 
 1. Download [`standalone/Lumen-Grove.html`](standalone/Lumen-Grove.html). On
    GitHub, open the file and use **Download raw file**.
