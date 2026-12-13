@@ -39,6 +39,14 @@ function setup( o = {} ) {
 	pipeline.finalMat.uniforms.uGrain.value = opts.grain;
 	renderer.domElement.style.width = '100%';
 	reflRender = app().world.water.reflector.onBeforeRender;
+	// a per-shot practical fill (e.g. the lagoon's glow bouncing onto the island's underside
+	// at night); present from the start with intensity 0 so no shader recompiles mid-film
+	if ( ! fillLight ) {
+
+		fillLight = new THREE.PointLight( 0xffffff, 0, 16, 2 );
+		app().scene.add( fillLight );
+
+	}
 	return timeline();
 
 }
@@ -99,6 +107,22 @@ function applyTod( p ) {
 
 }
 
+let fillLight = null;
+function applyFill( shot ) {
+
+	if ( ! fillLight ) return;
+	const f = shot.fill;
+	fillLight.intensity = f ? f.intensity : 0;
+	if ( f ) {
+
+		fillLight.color.set( f.color );
+		fillLight.position.fromArray( f.p );
+		fillLight.distance = f.distance || 16;
+
+	}
+
+}
+
 const noop = () => {};
 let reflRender = null, curDt = 0;
 // the single reflection pass integrates the falls over the whole frame window
@@ -145,6 +169,7 @@ function shotFrame( i, u ) {
 	const T = starts[ i ] + u;
 	U.uTime.value = T;
 	sky.update( T );
+	applyFill( shot );
 	applyTod( todAt( shot, u ) );
 	const S = Math.max( 1, opts.sub );
 	U.uShutter.value = opts.waterShutter / S;
@@ -291,9 +316,9 @@ async function renderFrame( T, type, quality ) {
 }
 
 // A free still for scouting: { p, t, fov, tod, todTo, k, time, roll }
-async function still( { p, t, fov = 50, tod = 'golden', todTo, k = 0, time = 10, roll = 0 }, type = 'image/jpeg', quality = 0.9 ) {
+async function still( { p, t, fov = 50, tod = 'golden', todTo, k = 0, time = 10, roll = 0, fill }, type = 'image/jpeg', quality = 0.9 ) {
 
-	const shot = new Shot( { name: 'still', dur: 1, p: [ p ], t: [ t ], fov, tod, todTo, todSpan: [ 0, 1 ], roll, drift: 0 } );
+	const shot = new Shot( { name: 'still', dur: 1, p: [ p ], t: [ t ], fov, tod, todTo, todSpan: [ 0, 1 ], roll, drift: 0, fill } );
 	const save = shots.slice();
 	shots.length = 0; shots.push( shot ); layout();
 	try {

@@ -7,6 +7,9 @@
 // Arc: first light outside -> arrival -> discovery (lagoon, falls, island, skywalk)
 // -> wonder (the whole hall) -> dusk into night -> night details -> farewell.
 
+// at night the glowing crystal and the lit lagoon throw a teal glow onto the island's underside
+const NIGHT_FILL = { color: '#3fd6c4', p: [ 0, 9, 3 ], intensity: 400, distance: 24 };
+
 const walk = ( th, y = 13.7 ) => [ + ( 27 * Math.cos( th ) ).toFixed( 2 ), y, + ( 3 + 22 * Math.sin( th ) ).toFixed( 2 ) ];
 
 export const SHOT_DEFS = [
@@ -58,19 +61,19 @@ export const SHOT_DEFS = [
 	},
 	{
 		// gliding over the glowing lagoon between two falls
-		name: 'night-lagoon', dur: 9, tod: 'night', ease: [ 0.15, 0.15 ],
+		name: 'night-lagoon', dur: 9, tod: 'night', fill: NIGHT_FILL, ease: [ 0.15, 0.15 ],
 		p: [ [ 12.6, 4.4, 12.1 ], [ 11.1, 4.0, 13.8 ], [ 9.5, 3.6, 15.2 ] ],
 		t: [ [ - 2, 7.5, - 1 ], [ - 3, 8, 0 ] ], fov: 54
 	},
 	{
-		name: 'night-isle', dur: 8, tod: 'night', ease: [ 0.15, 0.2 ],
+		name: 'night-isle', dur: 8, tod: 'night', fill: NIGHT_FILL, ease: [ 0.15, 0.2 ],
 		p: [ [ - 10.8, 8, 13.4 ], [ - 8.4, 9.5, 12.8 ], [ - 6.2, 10.5, 11.6 ] ],
 		t: [ [ 0, 19, 3 ], [ 0.5, 18.5, 3 ] ], fov: 56
 	},
 	{
 		// let go: drift back from the island, then out through the centre of a glass cell
 		// (the widest gap between the roof nodes, crossed at speed) to the lit dome under the stars
-		name: 'farewell', dur: 14, tod: 'night', ease: [ 0.25, 0.5 ], drift: 0,
+		name: 'farewell', dur: 14, tod: 'night', fill: NIGHT_FILL, ease: [ 0.25, 0.5 ], drift: 0,
 		p: [ [ - 6, 20.5, 24.5 ], [ - 9.5, 22.5, 30.5 ], [ - 14.5, 24.96, 38.5 ], [ - 95, 42, 150 ] ],
 		t: [ [ 0, 15, 3 ], [ 0, 15, 2 ], [ 0, 14, 0 ] ], fov: [ 55, 45 ]
 	}
