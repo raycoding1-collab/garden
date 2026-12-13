@@ -37,14 +37,14 @@ function treeFernTrunkMaterial( map ) {
 				float scar = ( 1.0 - smoothstep( 0.12, 0.22, sc ) ) * present;
 				float rim = smoothstep( 0.1, 0.18, sc ) * ( 1.0 - smoothstep( 0.2, 0.3, sc ) ) * present;
 				float hairN = vnoise( vec2( tu.x * 90.0, tu.y * 22.0 ) ) * 0.6 + vnoise( vec2( tu.x * 230.0, tu.y * 55.0 ) ) * 0.4;
-				vec3 col = mix( vec3( 0.026, 0.019, 0.014 ), vec3( 0.1, 0.064, 0.036 ), hairN );
-				col *= 0.75 + 0.5 * vnoise3( vTP * 1.3 );
+				vec3 col = mix( vec3( 0.014, 0.01, 0.008 ), vec3( 0.075, 0.045, 0.025 ), hairN * hairN );
+				col *= 0.7 + 0.6 * vnoise3( vTP * 1.3 );
 				col = mix( col, vec3( 0.085, 0.07, 0.055 ), scar * 0.6 );
 				col = mix( col, vec3( 0.02, 0.015, 0.011 ), rim * 0.35 );
 				float mo = smoothstep( 0.55, 0.75, vnoise3( vTP * 2.5 ) ) * ( 1.0 - smoothstep( 0.6, 2.4, tu.y ) );
 				col = mix( col, vec3( 0.055, 0.09, 0.022 ), mo * 0.75 );
 				diffuseColor.rgb = col;
-				tH = scar * 0.012 - rim * 0.005 + hairN * 0.008;` )
+				tH = scar * 0.012 - rim * 0.006 + hairN * 0.014 + vnoise3( vTP * 7.0 ) * 0.02;` )
 			.replace( '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 				normal = perturbNormalH( - vViewPosition, normal, tH );` );
 
@@ -681,7 +681,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 		palm: TX.palmFrondTexture(),
 		fern: TX.fernFrondTexture( 21, { hue: 100, sat: 50, lum: 30 } ),
 		fernDark: TX.fernFrondTexture( 23, { hue: 112, sat: 44, lum: 22 } ),
-		fernDead: TX.fernFrondTexture( 27, { hue: 32, sat: 34, lum: 17 } ),
+		fernDead: TX.fernFrondTexture( 27, { hue: 33, sat: 36, lum: 23 } ),
 		monstera: TX.monsteraTextures(),
 		alocasia: TX.alocasiaTextures(),
 		leafA: TX.leafClusterTexture( 51, { hue: 108, sat: 48, lum: 24 } ),
@@ -891,7 +891,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	];
 	const tfB = tfGeos.map( ( g, i ) => new Batch( 'treeFernFronds' + i, g, F.treeFern ) );
 	// the skirt of dead fronds that hangs below a tree fern's crown
-	const tfDead = new Batch( 'treeFernDead', frondGeometry( { segs: 10, width: 0.075, start: - 1.2, droop: 0.35, fold: 1.15, twist: 0.9 } ), F.treeFernDead );
+	const tfDead = new Batch( 'treeFernDead', frondGeometry( { segs: 12, width: 0.09, start: - 0.85, droop: 0.65, fold: 0.95, twist: 0.7 } ), F.treeFernDead );
 	const tfTrunks = [];
 	const rngDead = new RNG( 4242 );
 	const addTreeFern = ( x, y, z, H ) => {
@@ -899,8 +899,34 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 		const lean = new THREE.Vector3( rng.range( - 1, 1 ), 0, rng.range( - 1, 1 ) ).normalize().multiplyScalar( H * rng.range( 0.05, 0.15 ) );
 		const base = new THREE.Vector3( x, y - 0.1, z );
 		const topP = base.clone().add( new THREE.Vector3( lean.x, H, lean.z ) );
-		const pts = cubicPts( base, base.clone().add( new THREE.Vector3( 0, H * 0.5, 0 ) ), topP.clone().add( new THREE.Vector3( 0, - H * 0.3, 0 ) ), topP, 8 );
-		tfTrunks.push( taperedTube( pts, pts.map( ( _, i ) => 0.2 - 0.04 * i / 8 + 0.08 * Math.exp( - i ) ), 12, { vScale: 0.7 } ) );
+		const tip = topP.clone().add( new THREE.Vector3( 0, 0.12, 0 ) );
+		const pts = cubicPts( base, base.clone().add( new THREE.Vector3( 0, H * 0.5, 0 ) ), topP.clone().add( new THREE.Vector3( 0, - H * 0.3, 0 ) ), tip, 16 );
+		// flared root mantle at the base, slight thinning with height, rounding into the crown
+		const radii = pts.map( ( _, i ) => {
+
+			const t = i / 16;
+			const r = 0.16 - 0.03 * t + 0.11 * Math.exp( - t * 9 );
+			return r * ( 1 - 0.55 * THREE.MathUtils.smoothstep( t, 0.86, 1 ) );
+
+		} );
+		tfTrunks.push( taperedTube( pts, radii, 14, { vScale: 0.7 } ) );
+		// crown: a hairy knob with the stubs of old frond stalks
+		const knob = new THREE.IcosahedronGeometry( 0.2, 2 );
+		knob.scale( 1, 0.85, 1 ); knob.translate( topP.x, topP.y + 0.02, topP.z );
+		tfTrunks.push( knob );
+		const nStub = rngDead.int( 6, 10 );
+		for ( let i = 0; i < nStub; i ++ ) {
+
+			const a = i / nStub * 6.28 + rngDead.range( - 0.3, 0.3 );
+			const ca = Math.cos( a ), sa = Math.sin( a );
+			const dy = - rngDead.range( 0.05, 0.45 );
+			const L = rngDead.range( 0.18, 0.4 );
+			const p0 = topP.clone().add( new THREE.Vector3( ca * 0.08, dy, sa * 0.08 ) );
+			const p1 = p0.clone().add( new THREE.Vector3( ca * L, - L * rngDead.range( 0.1, 0.6 ), sa * L ) );
+			tfTrunks.push( taperedTube( [ p0, p0.clone().lerp( p1, 0.5 ), p1 ], [ 0.035, 0.03, 0.018 ], 6, { vScale: 0.7 } ) );
+
+		}
+
 		// (own random stream, so the rest of the planting keeps its layout)
 		const nd = rngDead.int( 9, 14 );
 		for ( let i = 0; i < nd; i ++ ) {
@@ -937,7 +963,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 		for ( let i = 0; i < P.count; i ++ ) {
 
 			const x = P.getX( i ), y = P.getY( i ), z = P.getZ( i );
-			const d = 0.03 * noise3( x * 3.5, y * 3.5, z * 3.5 ) + 0.014 * noise3( x * 10, y * 10 + 3, z * 10 );
+			const d = 0.045 * noise3( x * 2.6, y * 1.8, z * 2.6 ) + 0.02 * noise3( x * 9, y * 9 + 3, z * 9 );
 			P.setXYZ( i, x + Nn.getX( i ) * d, y + Nn.getY( i ) * d, z + Nn.getZ( i ) * d );
 
 		}
