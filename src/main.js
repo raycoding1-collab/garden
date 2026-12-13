@@ -57,7 +57,18 @@ const startView = VIEWS[ location.hash.slice( 1 ) ] ? location.hash.slice( 1 ) :
 // ---------------------------------------------------------------------------
 // Renderer, camera, controls
 // ---------------------------------------------------------------------------
-const renderer = new THREE.WebGLRenderer( { canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false } );
+let renderer;
+try {
+
+	renderer = new THREE.WebGLRenderer( { canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false } );
+
+} catch ( e ) {
+
+	// No WebGL 2 (hardware acceleration off, or a locked-down browser): say so on the loader
+	call( 'error', new Error( 'WebGL is unavailable' ) );
+	throw e;
+
+}
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 renderer.shadowMap.enabled = true;

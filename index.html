@@ -233,9 +233,46 @@ select option { color: #111; }
 	const SHOTS = [ 'Arrival', 'The Lagoon', 'Rising Falls', 'Skywalk', 'Cloud Terraces', 'Canopy', 'Lumen Grove' ];
 	const app = () => window.__app;
 	let shotURL = null, captionTimer = 0;
-	let framed = false;
+	let framed = false, shotBlob = null, saver = null;
 	try { framed = window.self !== window.top; } catch ( e ) { framed = true; }
-	if ( framed ) $( 'shot-dl' ).style.display = 'none'; // downloads are blocked inside embedded frames
+	if ( framed ) {
+
+		// Plain download links are blocked inside embedded frames. When the host
+		// offers a downloads capability, the button saves through it instead.
+		$( 'shot-dl' ).style.display = 'none';
+		if ( window.claude && typeof window.claude.use === 'function' ) {
+
+			Promise.resolve( window.claude.use( 'downloads' ) ).then( ( d ) => {
+
+				if ( d && typeof d.save === 'function' ) { saver = d; $( 'shot-dl' ).style.display = ''; }
+
+			} ).catch( () => {} );
+
+		}
+
+	}
+
+	$( 'shot-dl' ).addEventListener( 'click', ( e ) => {
+
+		if ( ! saver ) return; // standalone page: the native download link handles it
+		e.preventDefault();
+		if ( ! shotBlob ) return;
+		saver.save( { filename: 'lumen-grove-4k.png', data: shotBlob } ).then( ( r ) => {
+
+			if ( r && r.status === 'saved' ) $( 'shot-meta' ).textContent = 'Saved lumen-grove-4k.png.';
+
+		} ).catch( ( err ) => {
+
+			const code = err && err.code;
+			if ( code === 'declined' ) return;
+			if ( code === 'rate_limited' ) { $( 'shot-meta' ).textContent = 'A save is already in progress. Try again in a moment.'; return; }
+			if ( code === 'host_unavailable' ) $( 'shot-meta' ).textContent = 'This app cannot save files. Open the page in a browser or on a computer to save the image.';
+			else $( 'shot-meta' ).textContent = 'Saving is not available here. Right-click the image (or long-press on touch) to save it.';
+			saver = null; $( 'shot-dl' ).style.display = 'none';
+
+		} );
+
+	} );
 
 	const views = $( 'views' );
 	VIEW_ORDER.forEach( ( [ k, label ], i ) => {
@@ -280,6 +317,7 @@ select option { color: #111; }
 		error( e ) {
 
 			const el = $( 'loader-error' );
+			$( 'loader-label' ).textContent = '';
 			el.style.display = 'block';
 			el.textContent = 'This device could not start the 3D renderer (' + ( e && e.message ? e.message : e ) + '). WebGL 2 is required; try another browser or enable hardware acceleration.';
 
@@ -329,6 +367,7 @@ select option { color: #111; }
 
 				if ( shotURL ) URL.revokeObjectURL( shotURL );
 				shotURL = URL.createObjectURL( blob );
+				shotBlob = blob;
 				$( 'shot-img' ).src = shotURL;
 				$( 'shot-dl' ).href = shotURL;
 				$( 'shot-meta' ).textContent = '3840 × 2160 PNG · ' + ( blob.size / 1048576 ).toFixed( 1 ) + ' MB. Right-click the image (or long-press on touch) to save it.';
