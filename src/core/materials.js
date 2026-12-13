@@ -46,7 +46,7 @@ uniform float uTransl;
 uniform vec3 uTranslTint;
 uniform float uUplight;
 uniform float uNight;
-varying float vWorldY;
+varying vec3 vWorldP;
 `;
 
 // Inject subsurface/translucency into the directional light loop only.
@@ -89,14 +89,16 @@ export function patchFoliage( material, { sway = 0.25, flutter = 0.02, transl = 
 			uSway, uFlutter, uTransl, uTranslTint, uUplight
 		} );
 		shader.vertexShader = shader.vertexShader
-			.replace( '#include <common>', '#include <common>\n' + WIND_PARS + '\nvarying float vWorldY;' )
-			.replace( '#include <project_vertex>', WIND_PROJECT + '\nvWorldY = windWorld.y;' );
+			.replace( '#include <common>', '#include <common>\n' + WIND_PARS + '\nvarying vec3 vWorldP;' )
+			.replace( '#include <project_vertex>', WIND_PROJECT + '\nvWorldP = windWorld.xyz;' );
 		shader.fragmentShader = shader.fragmentShader
 			.replace( '#include <common>', '#include <common>\n' + TRANSL_PARS )
 			.replace( '#include <lights_fragment_begin>', _lightsChunk )
 			// night: warm up-lights at the foot of the plants + faint bioluminescence
 			.replace( '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-				totalEmissiveRadiance += diffuseColor.rgb * uNight * uUplight * ( vec3( 1.0, 0.78, 0.5 ) * 2.2 * exp( - max( vWorldY, 0.0 ) * 0.22 ) + vec3( 0.25, 0.6, 0.55 ) * 0.10 );` );
+				float upPool = 0.5 + 0.5 * sin( vWorldP.x * 0.23 + sin( vWorldP.z * 0.11 ) * 2.0 ) * sin( vWorldP.z * 0.19 + sin( vWorldP.x * 0.09 ) * 2.0 );
+				upPool = smoothstep( 0.4, 0.92, upPool );
+				totalEmissiveRadiance += diffuseColor.rgb * uNight * uUplight * ( vec3( 1.0, 0.78, 0.5 ) * 1.6 * exp( - max( vWorldP.y, 0.0 ) * 0.28 ) * ( 0.12 + 0.88 * upPool ) + vec3( 0.25, 0.6, 0.55 ) * 0.05 );` );
 
 	};
 

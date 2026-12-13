@@ -233,6 +233,9 @@ select option { color: #111; }
 	const SHOTS = [ 'Arrival', 'The Lagoon', 'Rising Falls', 'Skywalk', 'Cloud Terraces', 'Canopy', 'Lumen Grove' ];
 	const app = () => window.__app;
 	let shotURL = null, captionTimer = 0;
+	let framed = false;
+	try { framed = window.self !== window.top; } catch ( e ) { framed = true; }
+	if ( framed ) $( 'shot-dl' ).style.display = 'none'; // downloads are blocked inside embedded frames
 
 	const views = $( 'views' );
 	VIEW_ORDER.forEach( ( [ k, label ], i ) => {

@@ -334,7 +334,7 @@ function setQuality( name ) {
 // ---------------------------------------------------------------------------
 // 4K still capture (3840 x 2160)
 // ---------------------------------------------------------------------------
-async function capture( { w = 3840, h = 2160, type = 'image/png' } = {} ) {
+async function capture( { w = 3840, h = 2160, type = 'image/png', quality = 0.95 } = {} ) {
 
 	if ( state.capturing || ! state.ready ) return null;
 	state.capturing = true;
@@ -351,7 +351,7 @@ async function capture( { w = 3840, h = 2160, type = 'image/png' } = {} ) {
 		controls.update();
 		pipeline.render( state.elapsed );
 		pipeline.render( state.elapsed ); // second pass: reflections and shadows settled
-		blob = await new Promise( res => canvas.toBlob( res, type, 0.95 ) );
+		blob = await new Promise( res => canvas.toBlob( res, type, quality ) );
 
 	} catch ( e ) {
 
