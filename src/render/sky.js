@@ -108,8 +108,10 @@ export class SkySystem {
 
 		const u = this.sky.material.uniforms;
 		const night = p.night;
-		// at night the Sky model gets a sun below the horizon; the moon is drawn separately
-		const skySun = night > 0.5 ? new THREE.Vector3( 0.3, - 0.25, - 0.9 ).normalize() : dir;
+		// at night the Sky model gets a sun below the horizon (the moon is drawn separately);
+		// in between it sets smoothly, so time-of-day transitions have no jump
+		const nk = THREE.MathUtils.smoothstep( night, 0.15, 0.7 );
+		const skySun = new THREE.Vector3( 0.3, - 0.25, - 0.9 ).normalize().multiplyScalar( nk ).addScaledVector( dir, 1 - nk ).normalize();
 		u.sunPosition.value.copy( skySun );
 		u.turbidity.value = p.turb;
 		u.rayleigh.value = p.rayleigh;
@@ -119,7 +121,7 @@ export class SkySystem {
 		u.cloudDensity.value = 0.45;
 		u.cloudScale.value = 0.00022;
 		u.cloudSpeed.value = 0.00003;
-		u.showSunDisc.value = night > 0.5 ? 0 : 1;
+		u.showSunDisc.value = 1 - THREE.MathUtils.smoothstep( night, 0.1, 0.45 );
 		u.uSkyGain.value = p.skyGain;
 		u.uNightSky.value = night;
 		u.uMoonDir.value.copy( dir );

@@ -27,7 +27,7 @@ layout();
 
 // shutter: camera exposure (180 degrees at 30 fps); waterShutter: the falls are
 // integrated over the whole frame interval (360 degrees) so they flow continuously.
-const opts = { w: 1920, h: 1080, sub: 4, shutter: 0.5 / 30, waterShutter: 1 / 30, mb: 6, msaa: 0, volSteps: 40, reflectOnce: true, grain: 0.008 };
+const opts = { w: 1920, h: 1080, sub: 4, shutter: 0.5 / 30, waterShutter: 1 / 30, mb: 6, msaa: 0, volSteps: 40, reflectOnce: true, envBounces: 2, grain: 0.008 };
 let envKey = '';
 
 function setup( o = {} ) {
@@ -87,8 +87,12 @@ function applyTod( p ) {
 	applyTime( p );
 	if ( key !== envKey ) {
 
-		// the environment capture renders the scene: use the shot's own time for it
-		updateEnvironment();
+		// The capture renders the scene lit by the current environment map, so a single
+		// capture depends on whatever was captured before (history). Start from no
+		// environment and add a fixed number of bounces: every frame and every worker
+		// then gets exactly the same lighting for the same time of day.
+		app().scene.environment = null;
+		for ( let b = 0; b <= opts.envBounces; b ++ ) updateEnvironment();
 		envKey = key;
 
 	}
