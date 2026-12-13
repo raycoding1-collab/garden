@@ -8,6 +8,7 @@ import * as TX from '../core/textures.js';
 import { heightAt, slopeAt, pathAt, mountainRaw, distToCascade } from './terrain.js';
 import { COLUMN_SPOTS, islandRim, islandTopY, walkPoint, STREAM_ANGLES } from './structures.js';
 import { BACK_GAP } from './water.js';
+import { splitInstanced, gridKey } from '../engine/cull.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
 const _c = new THREE.Color();
@@ -133,9 +134,20 @@ function bedOK( x, z, { path = 0.22, lagoon = 1.1, slope = 0.55, edge = 0.955, c
 
 function scatter( rng, count, tries, accept, minDist, hash = new SpatialHash( 2 ) ) {
 
+	const it = scatterSteps( rng, count, tries, accept, minDist, hash );
+	let r = it.next();
+	while ( ! r.done ) r = it.next();
+	return r.value;
+
+}
+
+// the same, yielding every few thousand tries (the big beds take 100k+ tries)
+function* scatterSteps( rng, count, tries, accept, minDist, hash = new SpatialHash( 2 ) ) {
+
 	const out = [];
 	for ( let t = 0; t < tries && out.length < count; t ++ ) {
 
+		if ( ( t & 4095 ) === 4095 ) yield;
 		const x = rng.range( - A, A ), z = rng.range( - B, B );
 		const r = typeof minDist === 'function' ? minDist( x, z ) : minDist;
 		if ( ! accept( x, z ) ) continue;
@@ -668,7 +680,21 @@ function cardSetToGeo( cs ) {
 // ---------------------------------------------------------------------------
 // Main entry
 // ---------------------------------------------------------------------------
-export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
+// Runs the whole build at once (the film renderer and tools use this).
+export function buildFlora( opts = {} ) {
+
+	const it = buildFloraSteps( opts );
+	let r = it.next();
+	while ( ! r.done ) r = it.next();
+	return r.value;
+
+}
+
+// The build as a generator: it yields its progress (0..1) between sections so
+// the page can hand control back to the browser and keep the loader live.
+export function* buildFloraSteps( { density = 1 } = {} ) {
+
+	let _y = 0; // loop counter for the periodic yields below
 
 	const rng = new RNG( 8080 );
 	const group = new THREE.Group();
@@ -677,30 +703,41 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	const D = ( n ) => Math.max( 1, Math.round( n * density ) );
 
 	// ---------------- textures & materials
-	const T = {
-		palm: TX.palmFrondTexture(),
-		fern: TX.fernFrondTexture( 21, { hue: 100, sat: 50, lum: 30 } ),
-		fernDark: TX.fernFrondTexture( 23, { hue: 112, sat: 44, lum: 22 } ),
-		fernDead: TX.fernFrondTexture( 27, { hue: 33, sat: 36, lum: 23 } ),
-		monstera: TX.monsteraTextures(),
-		alocasia: TX.alocasiaTextures(),
-		leafA: TX.leafClusterTexture( 51, { hue: 108, sat: 48, lum: 24 } ),
-		leafB: TX.leafClusterTexture( 52, { hue: 96, sat: 52, lum: 30, leafLen: 0.85 } ),
-		leafSmall: TX.leafClusterTexture( 53, { hue: 118, sat: 40, lum: 20, leafLen: 0.6, spread: 1.3 } ),
-		blossom: TX.leafClusterTexture( 54, { hue: 100, sat: 40, lum: 26, leafLen: 0.7, flowers: TX.FLOWER_SETS.blossom } ),
-		magenta: TX.leafClusterTexture( 55, { hue: 105, sat: 45, lum: 24, leafLen: 0.75, flowers: TX.FLOWER_SETS.magenta } ),
-		orange: TX.leafClusterTexture( 56, { hue: 110, sat: 45, lum: 22, leafLen: 0.7, flowers: TX.FLOWER_SETS.orange } ),
-		white: TX.leafClusterTexture( 57, { hue: 115, sat: 40, lum: 21, leafLen: 0.75, flowers: TX.FLOWER_SETS.white } ),
-		violet: TX.leafClusterTexture( 58, { hue: 112, sat: 40, lum: 22, leafLen: 0.7, flowers: TX.FLOWER_SETS.violet } ),
-		vine: TX.vineTexture(),
-		lily: TX.lilyPadTexture(),
-		bark: TX.barkTexture( 81 ),
-		barkDark: TX.barkTexture( 82, { base: [ 52, 40, 30 ], dark: [ 20, 14, 10 ] } ),
-		palmTrunk: TX.palmTrunkTexture(),
-		banana: TX.bananaLeafTexture( 111 ),
-		bamboo: TX.bambooLeafTexture( 121 )
-	};
-	onProgress( 0.15 );
+	// painted on canvases: yield every few so the page stays responsive
+	const T = {};
+	const TEX = [
+		[ 'palm', () => TX.palmFrondTexture() ],
+		[ 'fern', () => TX.fernFrondTexture( 21, { hue: 100, sat: 50, lum: 30 } ) ],
+		[ 'fernDark', () => TX.fernFrondTexture( 23, { hue: 112, sat: 44, lum: 22 } ) ],
+		[ 'fernDead', () => TX.fernFrondTexture( 27, { hue: 33, sat: 36, lum: 23 } ) ],
+		[ 'monstera', () => TX.monsteraTextures() ],
+		[ 'alocasia', () => TX.alocasiaTextures() ],
+		[ 'leafA', () => TX.leafClusterTexture( 51, { hue: 108, sat: 48, lum: 24 } ) ],
+		[ 'leafB', () => TX.leafClusterTexture( 52, { hue: 96, sat: 52, lum: 30, leafLen: 0.85 } ) ],
+		[ 'leafSmall', () => TX.leafClusterTexture( 53, { hue: 118, sat: 40, lum: 20, leafLen: 0.6, spread: 1.3 } ) ],
+		[ 'blossom', () => TX.leafClusterTexture( 54, { hue: 100, sat: 40, lum: 26, leafLen: 0.7, flowers: TX.FLOWER_SETS.blossom } ) ],
+		[ 'magenta', () => TX.leafClusterTexture( 55, { hue: 105, sat: 45, lum: 24, leafLen: 0.75, flowers: TX.FLOWER_SETS.magenta } ) ],
+		[ 'orange', () => TX.leafClusterTexture( 56, { hue: 110, sat: 45, lum: 22, leafLen: 0.7, flowers: TX.FLOWER_SETS.orange } ) ],
+		[ 'white', () => TX.leafClusterTexture( 57, { hue: 115, sat: 40, lum: 21, leafLen: 0.75, flowers: TX.FLOWER_SETS.white } ) ],
+		[ 'violet', () => TX.leafClusterTexture( 58, { hue: 112, sat: 40, lum: 22, leafLen: 0.7, flowers: TX.FLOWER_SETS.violet } ) ],
+		[ 'vine', () => TX.vineTexture() ],
+		[ 'lily', () => TX.lilyPadTexture() ],
+		[ 'bark', () => TX.barkTexture( 81 ) ],
+		[ 'barkDark', () => TX.barkTexture( 82, { base: [ 52, 40, 30 ], dark: [ 20, 14, 10 ] } ) ],
+		[ 'palmTrunk', () => TX.palmTrunkTexture() ],
+		[ 'banana', () => TX.bananaLeafTexture( 111 ) ],
+		[ 'bamboo', () => TX.bambooLeafTexture( 121 ) ],
+	];
+	for ( let i = 0; i < TEX.length; i ++ ) {
+
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
+
+		T[ TEX[ i ][ 0 ] ] = TEX[ i ][ 1 ]();
+		yield 0.15 * i / TEX.length;
+
+	}
+
+	yield 0.15;
 
 	const F = {
 		palm: registerFoliage( makeFoliage( { map: T.palm, sway: 0.22, flutter: 0.015, transl: 0.7, roughness: 0.55 } ) ),
@@ -750,12 +787,14 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	const blossomSpots = [ [ - 15.5, 25 ], [ 16, 26 ], [ - 30, - 6 ], [ 31, - 4 ] ];
 	for ( const [ x, z ] of blossomSpots ) {
 
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
+
 		treeSpots.push( { x, z, kind: 'blossom' } );
 		addTree( x, z, 6 );
 
 	}
 
-	const big = scatter( rng, D( 20 ), 30000, ( x, z ) => {
+	const big = yield* scatterSteps( rng, D( 20 ), 30000, ( x, z ) => {
 
 		const r = Math.hypot( x - LAGOON.x, z - LAGOON.z );
 		return r > 20 && ellD( x, z ) < 0.88 && walkwayDist( x, z ) > 6 && bedOK( x, z, { path: 0.15, col: 7, casc: 4, slope: 0.4 } ) && mountainRaw( x, z ) < 3 && ! ( Math.abs( x ) < 12 && z > 14 );
@@ -767,7 +806,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 
 	} );
 	// small trees on the upper terraces
-	const mtTrees = scatter( rng, D( 12 ), 20000, ( x, z ) => mountainRaw( x, z ) > 9 && slopeAt( x, z ) < 0.35 && walkwayDist( x, z ) > 5 && distToCascade( x, z )[ 0 ] > 3 && roofH( x, z ) - heightAt( x, z ) > 12, 7, treeHash );
+	const mtTrees = yield* scatterSteps( rng, D( 12 ), 20000, ( x, z ) => mountainRaw( x, z ) > 9 && slopeAt( x, z ) < 0.35 && walkwayDist( x, z ) > 5 && distToCascade( x, z )[ 0 ] > 3 && roofH( x, z ) - heightAt( x, z ) > 12, 7, treeHash );
 	mtTrees.forEach( ( [ x, z ] ) => {
 
 		treeSpots.push( { x, z, kind: 'mountain' } ); bigHash.add( x, z, 1.6 );
@@ -775,6 +814,8 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	} );
 
 	for ( const t of treeSpots ) {
+
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
 
 		const y = heightAt( t.x, t.z ) - 0.1;
 		const base = new THREE.Vector3( t.x, y, t.z );
@@ -804,7 +845,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 
 	}
 
-	onProgress( 0.35 );
+	yield 0.35;
 	const bark = new THREE.Mesh( merge( barkGeos ), barkMat );
 	bark.castShadow = true; bark.receiveShadow = true; bark.name = 'bark';
 	group.add( bark );
@@ -828,7 +869,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	];
 	const frondB = frondGeos.map( ( g, i ) => new Batch( 'palmFronds' + i, g, F.palm ) );
 	const palmHash = new SpatialHash( 4 );
-	const palmSpots = scatter( rng, D( 36 ), 30000, ( x, z ) => {
+	const palmSpots = yield* scatterSteps( rng, D( 36 ), 30000, ( x, z ) => {
 
 		const r = Math.hypot( x - LAGOON.x, z - LAGOON.z );
 		const nearWater = r < 26;
@@ -865,6 +906,8 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 
 	for ( const [ x, z ] of palmSpots ) {
 
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
+
 		const room = roofH( x, z ) - 7;
 		addPalm( x, heightAt( x, z ), z, Math.min( room, rng.range( 8, 17 ) ) );
 
@@ -882,7 +925,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	cr.castShadow = true; cr.name = 'palmCrowns';
 	group.add( cr );
 	frondB.forEach( b => meshes.push( b ) );
-	onProgress( 0.5 );
+	yield 0.5;
 
 	// ---------------- tree ferns (cloud forest on the terraces + shady beds + island)
 	const tfGeos = [
@@ -946,14 +989,19 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 
 	};
 
-	const tfSpots = scatter( rng, D( 75 ), 50000, ( x, z ) => {
+	const tfSpots = yield* scatterSteps( rng, D( 75 ), 50000, ( x, z ) => {
 
 		const m = mountainRaw( x, z );
 		const ok = bedOK( x, z, { path: 0.2, col: 3, casc: 1.8, slope: 0.6 } ) && walkwayDist( x, z ) > 2.8;
 		return ok && ( m > 1.2 || rng.chance( 0.18 ) );
 
 	}, 1.7, bigHash );
-	for ( const [ x, z ] of tfSpots ) addTreeFern( x, heightAt( x, z ), z, Math.min( roofH( x, z ) - heightAt( x, z ) - 4, rng.range( 2.8, 6.5 ) ) );
+	for ( const [ x, z ] of tfSpots ) {
+
+		if ( ( ++ _y & 7 ) === 0 ) yield;
+		addTreeFern( x, heightAt( x, z ), z, Math.min( roofH( x, z ) - heightAt( x, z ) - 4, rng.range( 2.8, 6.5 ) ) );
+
+	}
 	for ( const [ x, z, y ] of islandScatter( rng, 5, 3, 8.5, 2.2, islandHash ) ) addTreeFern( x, y, z, rng.range( 2, 3.6 ) );
 	const tftGeo = merge( tfTrunks );
 	{
@@ -975,13 +1023,15 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	group.add( tft );
 	tfB.forEach( b => meshes.push( b ) );
 	meshes.push( tfDead );
-	onProgress( 0.6 );
+	yield 0.6;
 
 	// ---------------- bananas: big paddle leaves along paths and the lagoon
 	const banGeos = [ 0, 1, 2 ].map( ( i ) => bananaPlantGeo( rng, { leaves: rng.int( 8, 11 ), stemH: [ 1.6, 2.4, 3.2 ][ i ], len: [ 1.8, 2.7 ] } ) );
 	const banB = banGeos.map( ( g, i ) => new Batch( 'banana' + i, g, F.banana ) );
-	const banSpots = scatter( rng, D( 90 ), 60000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.4, lagoon: 1.6, col: 2.5 } ) && mountainRaw( x, z ) < 5 && walkwayDist( x, z ) > 3, 1.7, bigHash );
+	const banSpots = yield* scatterSteps( rng, D( 90 ), 60000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.4, lagoon: 1.6, col: 2.5 } ) && mountainRaw( x, z ) < 5 && walkwayDist( x, z ) > 3, 1.7, bigHash );
 	for ( const [ x, z ] of banSpots ) {
+
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
 
 		const k = rng.int( 0, 2 );
 		banB[ k ].add( new THREE.Vector3( x, heightAt( x, z ) - 0.05, z ), rng.range( 0, 6.28 ), rng.range( 0.85, 1.25 ), { color: _c.setRGB( rng.range( 0.9, 1.08 ), rng.range( 0.95, 1.08 ), rng.range( 0.85, 1.0 ) ).clone() } );
@@ -990,16 +1040,20 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 
 	meshes.push( ...banB );
 
+	yield 0.63;
+
 	// ---------------- bamboo groves near the glass walls
 	const bamGeos = [ bambooClumpGeo( rng, { culms: 14, H: 10 } ), bambooClumpGeo( rng, { culms: 11, H: 7.5 } ) ];
 	const bamB = bamGeos.map( ( g, i ) => new Batch( 'bamboo' + i, g, F.bamboo ) );
-	const groves = scatter( rng, D( 9 ), 30000, ( x, z ) => {
+	const groves = yield* scatterSteps( rng, D( 9 ), 30000, ( x, z ) => {
 
 		const d = ellD( x, z );
 		return d > 0.7 && d < 0.9 && bedOK( x, z, { path: 0.15, slope: 0.4, col: 4 } ) && mountainRaw( x, z ) < 1 && z > - 30 && walkwayDist( x, z ) > 5;
 
 	}, 14, new SpatialHash( 8 ) );
 	for ( const [ gx, gz ] of groves ) {
+
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
 
 		const n = rng.int( 3, 6 );
 		for ( let i = 0; i < n * 6 && n > 0; i ++ ) {
@@ -1019,15 +1073,19 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 
 	meshes.push( ...bamB );
 
+	yield 0.66;
+
 	// ---------------- understory: big leaves, ferns, bushes, grasses, ground cover
 	const smallHash = new SpatialHash( 1.5 );
 	const monGeos = [ 0, 1, 2 ].map( () => bigLeafPlantGeo( rng, { leaves: rng.int( 6, 9 ), attachV: T.monstera.attach[ 1 ], aspect: 0.95, size: [ 0.45, 0.85 ], height: [ 0.35, 1.2 ], elevR: [ 0.05, 0.6 ], curl: 0.9 } ) );
 	const aloGeos = [ 0, 1 ].map( () => bigLeafPlantGeo( rng, { leaves: rng.int( 4, 6 ), attachV: T.alocasia.attach[ 1 ], aspect: 0.82, size: [ 0.45, 0.75 ], height: [ 0.6, 1.4 ], curl: 0.35, cup: 0.05, elevR: [ - 0.95, - 0.45 ] } ) );
 	const monB = monGeos.map( ( g, i ) => new Batch( 'monstera' + i, g, F.monstera ) );
 	const aloB = aloGeos.map( ( g, i ) => new Batch( 'alocasia' + i, g, F.alocasia ) );
-	const bigLeafSpots = scatter( rng, D( 520 ), 80000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.45 } ) && mountainRaw( x, z ) < 6 && pathAt( x, z ) > 0.005, 1.05, smallHash );
-	const bigLeafSpots2 = scatter( rng, D( 240 ), 60000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.45 } ) && mountainRaw( x, z ) < 4, 1.15, smallHash );
+	const bigLeafSpots = yield* scatterSteps( rng, D( 520 ), 80000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.45 } ) && mountainRaw( x, z ) < 6 && pathAt( x, z ) > 0.005, 1.05, smallHash );
+	const bigLeafSpots2 = yield* scatterSteps( rng, D( 240 ), 60000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.45 } ) && mountainRaw( x, z ) < 4, 1.15, smallHash );
 	for ( const [ x, z ] of [ ...bigLeafSpots, ...bigLeafSpots2 ] ) {
+
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
 
 		const y = heightAt( x, z ) - 0.03;
 		const s = rng.range( 1.0, 1.7 ) * ( rng.chance( 0.25 ) ? 1.5 : 1 );
@@ -1042,7 +1100,8 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	const bushGeos = [ bushGeo( rng, { cards: 46, rx: 1.0, ry: 0.85 } ), bushGeo( rng, { cards: 36, rx: 0.8, ry: 1.0 } ) ];
 	const bushKinds = [ [ F.bushGreen, 0.45 ], [ F.bushMagenta, 0.17 ], [ F.bushOrange, 0.13 ], [ F.bushWhite, 0.13 ], [ F.bushViolet, 0.12 ] ];
 	const bushB = bushKinds.map( ( [ f ], i ) => bushGeos.map( ( g, j ) => new Batch( 'bush' + i + '_' + j, g, f ) ) );
-	const bushSpots = scatter( rng, D( 1100 ), 120000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.6, lagoon: 1.0 } ), 0.85, smallHash );
+	yield 0.68;
+	const bushSpots = yield* scatterSteps( rng, D( 1100 ), 120000, ( x, z ) => bedOK( x, z, { path: 0.2, slope: 0.6, lagoon: 1.0 } ), 0.85, smallHash );
 	const pickKind = ( x, z ) => {
 
 		// colour drifts: flowering kinds cluster in sweeps
@@ -1054,6 +1113,8 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	};
 
 	for ( const [ x, z ] of bushSpots ) {
+
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
 
 		const k = Math.max( 0, Math.min( 4, pickKind( x, z ) ) );
 		const s = rng.range( 0.75, 1.6 );
@@ -1070,8 +1131,11 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 		fernClumpGeo( rng, { fronds: 18, len: [ 0.9, 1.3 ], droop: [ 2.0, 2.6 ] } )
 	];
 	const fernB = fernGeos.map( ( g, i ) => new Batch( 'ferns' + i, g, F.fern ) );
-	const fernSpots = scatter( rng, D( 2600 ), 200000, ( x, z ) => bedOK( x, z, { path: 0.25, slope: 0.62, casc: 1.2, lagoon: 0.9 } ), 0.62, smallHash );
+	yield 0.69;
+	const fernSpots = yield* scatterSteps( rng, D( 2600 ), 200000, ( x, z ) => bedOK( x, z, { path: 0.25, slope: 0.62, casc: 1.2, lagoon: 0.9 } ), 0.62, smallHash );
 	for ( const [ x, z ] of fernSpots ) {
+
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
 
 		const m = mountainRaw( x, z );
 		const s = rng.range( 0.85, 1.55 ) * ( m > 2 ? 1.2 : 1 );
@@ -1081,17 +1145,17 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 
 	for ( const [ x, z, y ] of islandScatter( rng, D( 70 ), 1.5, 9.6, 0.7, islandHash ) ) fernB[ rng.int( 0, 2 ) ].add( new THREE.Vector3( x, y - 0.05, z ), rng.range( 0, 6.28 ), rng.range( 0.8, 1.3 ) );
 	meshes.push( ...fernB );
-	onProgress( 0.7 );
+	yield 0.7;
 
 	// ground cover (low, dense) to hide soil
 	const coverGeo = bushGeo( rng, { cards: 18, rx: 0.75, ry: 0.28, size: [ 0.35, 0.55 ], lift: 0.05 } );
 	const coverB = new Batch( 'cover', coverGeo, F.cover, { cast: false } );
 	const coverHash = new SpatialHash( 1 );
-	const coverSpots = scatter( rng, D( 6500 ), 260000, ( x, z ) => bedOK( x, z, { path: 0.3, slope: 0.85, lagoon: 0.7, casc: 1.0, col: 1.0 } ), 0.4, coverHash );
+	const coverSpots = yield* scatterSteps( rng, D( 6500 ), 260000, ( x, z ) => bedOK( x, z, { path: 0.3, slope: 0.85, lagoon: 0.7, casc: 1.0, col: 1.0 } ), 0.4, coverHash );
 	for ( const [ x, z ] of coverSpots ) coverB.add( new THREE.Vector3( x, heightAt( x, z ) - 0.04, z ), rng.range( 0, 6.28 ), rng.range( 0.8, 1.5 ), { color: _c.setRGB( rng.range( 0.75, 1.1 ), rng.range( 0.85, 1.1 ), rng.range( 0.7, 1.0 ) ).clone() } );
 	for ( const [ x, z, y ] of islandScatter( rng, D( 120 ), 0.5, 9.8, 0.5, new SpatialHash( 1 ) ) ) coverB.add( new THREE.Vector3( x, y - 0.03, z ), rng.range( 0, 6.28 ), rng.range( 0.8, 1.4 ) );
 	meshes.push( coverB );
-	onProgress( 0.8 );
+	yield 0.8;
 
 	// grasses: path edges, lagoon shore, terraces
 	const grassGeos = [
@@ -1101,7 +1165,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	];
 	const grassB = grassGeos.map( ( g, i ) => new Batch( 'grass' + i, g, F.grass, { cast: i === 1 } ) );
 	const grassHash = new SpatialHash( 1 );
-	const gSpots = scatter( rng, D( 1800 ), 140000, ( x, z ) => {
+	const gSpots = yield* scatterSteps( rng, D( 1800 ), 140000, ( x, z ) => {
 
 		const p = pathAt( x, z );
 		const sd = lagoonSD( x, z );
@@ -1112,6 +1176,8 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	}, 0.5, grassHash );
 	for ( const [ x, z ] of gSpots ) {
 
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
+
 		const sd = lagoonSD( x, z );
 		const k = sd < 4 && rng.chance( 0.6 ) ? 1 : rng.chance( 0.7 ) ? 0 : 2;
 		grassB[ k ].add( new THREE.Vector3( x, heightAt( x, z ) - 0.03, z ), rng.range( 0, 6.28 ), rng.range( 0.7, 1.3 ) );
@@ -1120,6 +1186,8 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 
 	// island rim grasses
 	for ( let i = 0; i < D( 90 ); i ++ ) {
+
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
 
 		const th = rng.next() * Math.PI * 2;
 		const r = islandRim( th ) - rng.range( 0.2, 0.9 );
@@ -1132,6 +1200,8 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	// papyrus at the water's edge
 	const papB = new Batch( 'papyrus', papyrusGeo( rng ), F.papyrus );
 	for ( let i = 0; i < D( 46 ); i ++ ) {
+
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
 
 		const th = rng.next() * Math.PI * 2;
 		if ( th > Math.PI * 0.35 && th < Math.PI * 0.65 ) continue; // keep the pier view clear
@@ -1149,6 +1219,8 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	// island rim curtains
 	for ( let i = 0; i < D( 150 ); i ++ ) {
 
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
+
 		const th = rng.next() * Math.PI * 2;
 		let nearStream = false;
 		for ( const a of STREAM_ANGLES ) if ( Math.abs( ( ( th - a + Math.PI * 3 ) % ( Math.PI * 2 ) ) - Math.PI ) < 0.09 ) nearStream = true;
@@ -1162,6 +1234,8 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	// skywalk edges
 	for ( let i = 0; i < D( 260 ); i ++ ) {
 
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
+
 		const t = rng.next() * Math.PI * 2;
 		const side = rng.chance( 0.6 ) ? 1 : - 1;
 		const [ x, z ] = walkPoint( t, side * ( WALK.width / 2 + 0.06 ) );
@@ -1173,6 +1247,8 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	// terrace risers: drape from ledges where the ground falls away
 	let placed = 0;
 	for ( let i = 0; i < 120000 && placed < D( 1000 ); i ++ ) {
+
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
 
 		const x = rng.range( - 38, 38 ), z = rng.range( - 50, - 12 );
 		if ( mountainRaw( x, z ) < 2 ) continue;
@@ -1202,6 +1278,8 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	let lilies = 0;
 	for ( let i = 0; i < 20000 && lilies < D( 120 ); i ++ ) {
 
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
+
 		const th = rng.next() * Math.PI * 2;
 		const r = lagoonR( th ) - rng.range( 0.6, 4.5 );
 		const x = LAGOON.x + Math.cos( th ) * r, z = LAGOON.z + Math.sin( th ) * r;
@@ -1218,7 +1296,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	}
 
 	meshes.push( lilyB, lotusB );
-	onProgress( 0.9 );
+	yield 0.9;
 
 	// ---------------- rocks
 	const rockMat = new THREE.MeshStandardMaterial( { color: 0xffffff, roughness: 0.85 } );
@@ -1250,6 +1328,8 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	// natural back edge of the lagoon + cascade foot
 	for ( let i = 0; i < 46; i ++ ) {
 
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
+
 		const th = rng.range( BACK_GAP[ 0 ] - 0.1, BACK_GAP[ 1 ] + 0.1 );
 		const r = lagoonR( th ) + rng.range( - 0.8, 1.2 );
 		const x = LAGOON.x + Math.cos( th ) * r, z = LAGOON.z + Math.sin( th ) * r;
@@ -1259,7 +1339,7 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	}
 
 	// scattered boulders in the beds and on the terraces
-	const rockSpots = scatter( rng, D( 60 ), 30000, ( x, z ) => bedOK( x, z, { path: 0.1, slope: 0.6 } ), 2.5, new SpatialHash( 2 ) );
+	const rockSpots = yield* scatterSteps( rng, D( 60 ), 30000, ( x, z ) => bedOK( x, z, { path: 0.1, slope: 0.6 } ), 2.5, new SpatialHash( 2 ) );
 	for ( const [ x, z ] of rockSpots ) rockItems[ rng.int( 0, 3 ) ].push( [ x, heightAt( x, z ) - 0.15, z, rng.range( 0.35, 1.1 ) ] );
 	rockGeos.forEach( ( g, gi ) => {
 
@@ -1283,17 +1363,37 @@ export function buildFlora( { density = 1, onProgress = () => {} } = {} ) {
 	const instanced = [];
 	for ( const b of meshes ) {
 
-		const m = b.build( rng );
-		if ( m ) {
+		if ( ( ++ _y & 7 ) === 0 ) yield; // hand control back to the page now and then
 
-			group.add( m );
-			instanced.push( m );
+		const m = b.build( rng );
+		if ( ! m ) continue;
+		// big batches are split into grid chunks so each view, the reflection and
+		// the shadow pass only draw the chunks they can see
+		const g = m.geometry;
+		const tris = ( g.index ? g.index.count : g.attributes.position.count ) / 3 * m.count;
+		// (only the heaviest batches, in quadrants: every chunk costs a draw call in
+		// each pass, so finer chunks would trade GPU time for CPU time)
+		const parts = tris > 80000 ? splitInstanced( m, gridKey( 46 ), { margin: 2.5, minPerChunk: 24 } ) : [ m ];
+		if ( parts.length === 1 ) {
+
+			// wind moves the leaves a little: pad the bounds, then let it be culled
+			m.boundingSphere.radius += 2.5;
+			m.frustumCulled = true;
 
 		}
 
+		for ( const part of parts ) {
+
+			group.add( part );
+			instanced.push( part );
+
+		}
+
+		if ( parts.length > 1 ) m.dispose();
+
 	}
 
-	onProgress( 1 );
+	yield 1;
 	return {
 		group, instanced,
 		setDensity( d ) {

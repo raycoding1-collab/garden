@@ -261,9 +261,20 @@ export function slopeAt( x, z ) {
 
 }
 
-export function buildTerrain( { res = 0.3 } = {} ) {
+export function buildTerrain( opts = {} ) {
+
+	const it = buildTerrainSteps( opts );
+	let r = it.next();
+	while ( ! r.done ) r = it.next();
+	return r.value;
+
+}
+
+// generator form: yields progress (0..1) so the loader can hand control back
+export function* buildTerrainSteps( { res = 0.3 } = {} ) {
 
 	const pathTex = buildPathMask();
+	yield 0.3;
 	buildCascadePolyline();
 
 	gres = res;
@@ -277,6 +288,8 @@ export function buildTerrain( { res = 0.3 } = {} ) {
 			grid[ j * gnx + i ] = computeHeight( - A + i * res, - B + j * res );
 
 		}
+
+		if ( j % 64 === 63 ) yield 0.3 + 0.6 * j / gnz;
 
 	}
 

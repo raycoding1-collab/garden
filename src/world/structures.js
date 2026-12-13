@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { splitInstanced, sectorKey } from '../engine/cull.js';
 import { A, B, WALK, ISLAND, roofH, ellD } from '../core/config.js';
 import { RNG, fbm2, noise2, noise3 } from '../core/rng.js';
 import { taperedTube, cubicPts, merge } from '../core/geom.js';
@@ -930,9 +931,20 @@ export function buildExterior() {
 		blobs.setMatrixAt( i, m.compose( ps.set( x + 0.8, 0.02, z + 0.6 ), q.identity(), sc.set( r * 2.6, 1, r * 2.6 ) ) );
 
 	} );
-	crowns.forEach( c => { c.castShadow = true; c.receiveShadow = true; c.name = 'parkTrees'; group.add( c ); } );
+	// angular sectors: from inside the hall, the reflection and the sun's shadow
+	// frustum only a few sectors of the ring are ever in view
+	const sectors = sectorKey( 8 );
+	crowns.forEach( c => {
+
+		c.castShadow = true; c.receiveShadow = true; c.name = 'parkTrees';
+		c.computeBoundingSphere();
+		for ( const part of splitInstanced( c, sectors, { margin: 1 } ) ) group.add( part );
+
+	} );
 	trunks.castShadow = true;
-	group.add( trunks, blobs );
+	trunks.name = 'parkTrunks';
+	for ( const part of splitInstanced( trunks, sectors, { margin: 1 } ) ) group.add( part );
+	group.add( blobs );
 	return group;
 
 }

@@ -43,8 +43,8 @@ function setup( o = {} ) {
 	// at night); present from the start with intensity 0 so no shader recompiles mid-film
 	if ( ! fillLight ) {
 
-		fillLight = new THREE.PointLight( 0xffffff, 0, 16, 2 );
-		app().scene.add( fillLight );
+		fillLight = app().fill || new THREE.PointLight( 0xffffff, 0, 16, 2 );
+		if ( ! fillLight.parent ) app().scene.add( fillLight );
 
 	}
 	return timeline();

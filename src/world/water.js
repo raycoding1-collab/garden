@@ -4,7 +4,7 @@ import { LAGOON, ISLAND, lagoonR } from '../core/config.js';
 import { RNG } from '../core/rng.js';
 import { GLSL_NOISE } from '../core/glsl.js';
 import { U } from '../core/materials.js';
-import { waterNormalTexture, softSpriteTexture } from '../core/textures.js';
+import { waterNormalTextureSteps, softSpriteTexture } from '../core/textures.js';
 import { STREAM_ANGLES, islandRim, islandTopY } from './structures.js';
 import { getCascadePolyline, heightAt } from './terrain.js';
 import { taperedTube } from '../core/geom.js';
@@ -281,7 +281,17 @@ const WATER_SHADER = {
 		}`
 };
 
-export function buildWater( { reflectScale = 0.5, w = 1024, h = 1024 } = {} ) {
+export function buildWater( opts = {} ) {
+
+	const it = buildWaterSteps( opts );
+	let r = it.next();
+	while ( ! r.done ) r = it.next();
+	return r.value;
+
+}
+
+// generator form: yields between the heavier parts so the page stays responsive
+export function* buildWaterSteps( { reflectScale = 0.5, w = 1024, h = 1024 } = {} ) {
 
 	const group = new THREE.Group();
 	group.name = 'water';
@@ -306,7 +316,8 @@ export function buildWater( { reflectScale = 0.5, w = 1024, h = 1024 } = {} ) {
 	reflector.rotateX( - Math.PI / 2 );
 	reflector.position.y = LAGOON.level;
 	const u = reflector.material.uniforms;
-	u.tNormal.value = waterNormalTexture();
+	u.tNormal.value = yield* waterNormalTextureSteps();
+	yield 0.3;
 	u.uTime = U.uTime; u.uSunDirW = U.uSunDirW; u.uSunColor = U.uSunColor; u.uAmbient = U.uAmbient; u.uNight = U.uNight;
 	u.uImpacts.value = defs.map( d => new THREE.Vector4( d.ix, d.iz, d.width / 1.5, d.phase ) );
 	while ( u.uImpacts.value.length < 8 ) u.uImpacts.value.push( new THREE.Vector4( 999, 999, 0, 0 ) );
@@ -331,10 +342,12 @@ export function buildWater( { reflectScale = 0.5, w = 1024, h = 1024 } = {} ) {
 	}
 
 	group.add( falls );
+	yield 0.6;
 
 	// cascade down the terraces
 	const casc = buildCascade();
 	group.add( casc );
+	yield 0.8;
 
 	// splash spray (the mist itself is volumetric, see render/pipeline.js)
 	const sprite = softSpriteTexture();

@@ -934,6 +934,16 @@ export function butterflyTexture() {
 // ---------------------------------------------------------------------------
 export function waterNormalTexture( seed = 101, S = 512 ) {
 
+	const it = waterNormalTextureSteps( seed, S );
+	let r = it.next();
+	while ( ! r.done ) r = it.next();
+	return r.value;
+
+}
+
+// generator form: yields every 128 rows (the page stays responsive while it runs)
+export function* waterNormalTextureSteps( seed = 101, S = 512 ) {
+
 	const rng = new RNG( seed );
 	const waves = [];
 	for ( let i = 0; i < 28; i ++ ) {
@@ -945,6 +955,11 @@ export function waterNormalTexture( seed = 101, S = 512 ) {
 
 	}
 
+	// flat arrays instead of destructuring in the inner loop (same arithmetic,
+	// same result, several times faster: this runs 512 x 512 x 27 times)
+	const nw = waves.length;
+	const W = new Float64Array( nw * 4 );
+	waves.forEach( ( w, i ) => W.set( w, i * 4 ) );
 	const data = new Uint8Array( S * S * 4 );
 	for ( let y = 0; y < S; y ++ ) {
 
@@ -952,9 +967,10 @@ export function waterNormalTexture( seed = 101, S = 512 ) {
 
 			let dx = 0, dy = 0;
 			const u = x / S * Math.PI * 2, v = y / S * Math.PI * 2;
-			for ( const [ kx, ky, a, p ] of waves ) {
+			for ( let i = 0; i < nw * 4; i += 4 ) {
 
-				const c = Math.cos( kx * u + ky * v + p ) * a;
+				const kx = W[ i ], ky = W[ i + 1 ];
+				const c = Math.cos( kx * u + ky * v + W[ i + 3 ] ) * W[ i + 2 ];
 				dx += c * kx; dy += c * ky;
 
 			}
@@ -969,6 +985,8 @@ export function waterNormalTexture( seed = 101, S = 512 ) {
 			data[ o + 3 ] = 255;
 
 		}
+
+		if ( ( y & 127 ) === 127 ) yield;
 
 	}
 

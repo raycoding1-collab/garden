@@ -34,6 +34,9 @@ export const TIMES = {
 	}
 };
 
+const _dir = new THREE.Vector3(), _skySun = new THREE.Vector3();
+const NIGHT_SKY_SUN = new THREE.Vector3( 0.3, - 0.25, - 0.9 ).normalize();
+
 export class SkySystem {
 
 	constructor( scene ) {
@@ -97,7 +100,7 @@ export class SkySystem {
 
 		this.params = p;
 		const el = THREE.MathUtils.degToRad( p.elev ), az = THREE.MathUtils.degToRad( p.azim );
-		const dir = new THREE.Vector3( Math.cos( el ) * Math.sin( az ), Math.sin( el ), Math.cos( el ) * Math.cos( az ) );
+		const dir = _dir.set( Math.cos( el ) * Math.sin( az ), Math.sin( el ), Math.cos( el ) * Math.cos( az ) );
 		this.sunDir.copy( dir );
 		this.sun.position.copy( this.sun.target.position ).addScaledVector( dir, 160 );
 		this.sun.color.set( p.sunColor );
@@ -111,7 +114,7 @@ export class SkySystem {
 		// at night the Sky model gets a sun below the horizon (the moon is drawn separately);
 		// in between it sets smoothly, so time-of-day transitions have no jump
 		const nk = THREE.MathUtils.smoothstep( night, 0.15, 0.7 );
-		const skySun = new THREE.Vector3( 0.3, - 0.25, - 0.9 ).normalize().multiplyScalar( nk ).addScaledVector( dir, 1 - nk ).normalize();
+		const skySun = _skySun.copy( NIGHT_SKY_SUN ).multiplyScalar( nk ).addScaledVector( dir, 1 - nk ).normalize();
 		u.sunPosition.value.copy( skySun );
 		u.turbidity.value = p.turb;
 		u.rayleigh.value = p.rayleigh;
@@ -164,6 +167,56 @@ export function lerpPreset( a, b, t ) {
 		} else if ( typeof vb === 'object' ) {
 
 			out[ k ] = lerpPreset( va, vb, t );
+
+		} else out[ k ] = t < 0.5 ? va : vb;
+
+	}
+
+	return out;
+
+}
+
+// Allocation-free blending for the live site: presets are prepared once (colours
+// parsed into THREE.Color), then blended into a reused output object every frame.
+export function preparePreset( p ) {
+
+	const out = {};
+	for ( const k of Object.keys( p ) ) {
+
+		const v = p[ k ];
+		if ( typeof v === 'string' && v.startsWith( '#' ) ) out[ k ] = new THREE.Color( v );
+		else if ( v && typeof v === 'object' ) out[ k ] = preparePreset( v );
+		else out[ k ] = v;
+
+	}
+
+	return out;
+
+}
+
+export function blendPresets( a, b, t, out ) {
+
+	for ( const k in b ) {
+
+		const va = a[ k ], vb = b[ k ];
+		if ( typeof vb === 'number' ) {
+
+			if ( k === 'azim' ) {
+
+				const d = ( ( vb - va + 540 ) % 360 ) - 180;
+				out[ k ] = va + d * t;
+
+			} else out[ k ] = va + ( vb - va ) * t;
+
+		} else if ( vb && vb.isColor ) {
+
+			if ( ! out[ k ] || ! out[ k ].isColor ) out[ k ] = new THREE.Color();
+			out[ k ].copy( va ).lerp( vb, t );
+
+		} else if ( vb && typeof vb === 'object' ) {
+
+			if ( ! out[ k ] ) out[ k ] = {};
+			blendPresets( va, vb, t, out[ k ] );
 
 		} else out[ k ] = t < 0.5 ? va : vb;
 

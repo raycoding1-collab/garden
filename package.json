@@ -1,12 +1,13 @@
 {
   "name": "lumen-grove",
   "version": "1.0.0",
-  "description": "Lumen Grove: a real-time 3D indoor botanical conservatory built with three.js",
+  "description": "Lumen Grove: a moving website built around a real-time 3D indoor botanical conservatory (three.js)",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "build:standalone": "vite build && node scripts/standalone.mjs"
+    "build:standalone": "vite build && node scripts/standalone.mjs",
+    "test:unit": "node scripts/site/unit.mjs"
   },
   "repository": {
     "type": "git",

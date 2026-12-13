@@ -31,6 +31,7 @@ uniform float uMaxDist;
 uniform float uHasShadow;
 uniform vec2 uRes;
 uniform float uJitterT;
+uniform int uSteps;
 varying vec2 vUv;
 ${GLSL_NOISE}
 ${GLSL_ROOF}
@@ -62,14 +63,16 @@ void main() {
 	if ( depth >= 0.99999 ) L = uMaxDist;
 	L = min( L, uMaxDist );
 	float jitter = fract( ign( gl_FragCoord.xy ) + uJitterT );
-	float dt = L / float( STEPS );
+	int nSteps = clamp( uSteps, 1, MAX_STEPS );
+	float dt = L / float( nSteps );
 	float mu = dot( rd, uSunDir );
 	float g = 0.5;
 	float hg = ( 1.0 - g * g ) / pow( 1.0 + g * g - 2.0 * g * mu, 1.5 );
 	float phase = mix( 1.0, hg, 0.6 );
 	vec3 acc = vec3( 0.0 );
 	float T = 1.0;
-	for ( int i = 0; i < STEPS; i ++ ) {
+	for ( int i = 0; i < MAX_STEPS; i ++ ) {
+		if ( i >= nSteps ) break;
 		float t = ( float( i ) + jitter ) * dt;
 		vec3 p = uCamPos + rd * t;
 		float dens = density( p );
@@ -159,6 +162,10 @@ uniform vec2 uRes;
 uniform float uLookPow;
 uniform float uLookSat;
 uniform float uLift;
+uniform vec2 uSrcTexel;
+uniform float uSharp;
+uniform sampler2D tFreeze;
+uniform float uFreeze;
 varying vec2 vUv;
 #include <tonemapping_pars_fragment>
 // AgX with a configurable 'punchy' look (power / saturation applied in AgX log space)
@@ -199,6 +206,15 @@ void main() {
 	c.r = texture2D( tColor, vUv - d * uCA * r2 ).r;
 	c.g = texture2D( tColor, vUv ).g;
 	c.b = texture2D( tColor, vUv + d * uCA * r2 ).b;
+	if ( uSharp > 0.0 ) {
+		// the scene is rendered below the output resolution: restore edge contrast
+		vec3 n4 = texture2D( tColor, vUv + vec2( uSrcTexel.x, 0.0 ) ).rgb + texture2D( tColor, vUv - vec2( uSrcTexel.x, 0.0 ) ).rgb
+			+ texture2D( tColor, vUv + vec2( 0.0, uSrcTexel.y ) ).rgb + texture2D( tColor, vUv - vec2( 0.0, uSrcTexel.y ) ).rgb;
+		vec3 cc = texture2D( tColor, vUv ).rgb;
+		vec3 hp = cc - n4 * 0.25;
+		// limit the boost on bright edges so it never rings
+		c = max( c + hp * uSharp / ( 1.0 + abs( hp ) * 2.0 ), 0.0 );
+	}
 	c = AgXLook( c );
 	float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 	c = max( mix( vec3( l ), c, uSat ), 0.0 );
@@ -212,41 +228,57 @@ void main() {
 	float v = smoothstep( 1.05, 0.25, length( d * vec2( asp * 0.75, 1.0 ) ) );
 	c *= mix( 1.0, v, uVignette );
 	c += ( h12( gl_FragCoord.xy + fract( uTime * 13.7 ) * 400.0 ) - 0.5 ) * uGrain;
+	if ( uFreeze > 0.0 ) c = mix( c, texture2D( tFreeze, vUv ).rgb, uFreeze );
 	gl_FragColor = vec4( c, 1.0 );
 }
 `;
 
+const NOOP = () => {};
+const _pv = new THREE.Matrix4(), _frustum = new THREE.Frustum();
+
 export class Pipeline {
 
-	constructor( renderer, scene, camera, sun ) {
+	// opts.half: RGBA16F colour targets are renderable (EXT_color_buffer_float or
+	// _half_float). Without them the HDR targets fall back to 8 bits and bloom is
+	// switched off, so the page still renders instead of failing.
+	constructor( renderer, scene, camera, sun, { half = true, msaa = 4, volSteps = 40, volScale = 0.5 } = {} ) {
 
 		this.renderer = renderer;
 		this.scene = scene;
 		this.camera = camera;
 		this.sun = sun;
-		this.msaa = 4;
-		this.volSteps = 40;
-		this.volScale = 0.5;
+		this.half = half;
+		this.type = half ? THREE.HalfFloatType : THREE.UnsignedByteType;
+		this.msaa = msaa;
+		this.volSteps = volSteps;
+		this.volScale = volScale;
 		this.volOn = true;
-		this.bloomOn = true;
-		this.w = 1; this.h = 1;
+		this.bloomOn = half;
+		this.reflector = null;        // the lagoon's Reflector (rendered before the main pass)
+		this.w = 1; this.h = 1;       // internal (render) size
+		this.ow = 1; this.oh = 1;     // output (canvas) size
 
+		const type = this.type;
 		this.depthTex = new THREE.DepthTexture( 1, 1, THREE.FloatType );
 		this.rtScene = new THREE.WebGLRenderTarget( 1, 1, {
-			type: THREE.HalfFloatType, samples: this.msaa, depthTexture: this.depthTex, depthBuffer: true
+			type, samples: this.msaa, depthTexture: this.depthTex, depthBuffer: true
 		} );
-		this.rtVol = new THREE.WebGLRenderTarget( 1, 1, { type: THREE.HalfFloatType, depthBuffer: false } );
-		this.rtVol2 = new THREE.WebGLRenderTarget( 1, 1, { type: THREE.HalfFloatType, depthBuffer: false } );
-		this.rtComp = new THREE.WebGLRenderTarget( 1, 1, { type: THREE.HalfFloatType, depthBuffer: false } );
+		this.rtVol = new THREE.WebGLRenderTarget( 1, 1, { type, depthBuffer: false } );
+		this.rtVol2 = new THREE.WebGLRenderTarget( 1, 1, { type, depthBuffer: false } );
+		this.rtComp = new THREE.WebGLRenderTarget( 1, 1, { type, depthBuffer: false } );
+		// two display-referred snapshots for dissolves between perspectives (allocated on first use)
+		this.rtFreeze = [ null, null ];
+		this.freezeIdx = 0;
 
 		this.volMat = new THREE.ShaderMaterial( {
-			defines: { STEPS: this.volSteps },
+			defines: { MAX_STEPS: 64 },
 			uniforms: {
 				tDepth: { value: this.depthTex }, tShadow: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() },
 				uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
 				uSunDir: { value: new THREE.Vector3( 0, 1, 0 ) }, uSunColor: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() },
 				uDensity: { value: 0.009 }, uOutDensity: { value: 0.00045 }, uMist: { value: 0.05 }, uTime: { value: 0 },
-				uMaxDist: { value: 220 }, uHasShadow: { value: 0 }, uRes: { value: new THREE.Vector2() }, uJitterT: { value: 0 }
+				uMaxDist: { value: 220 }, uHasShadow: { value: 0 }, uRes: { value: new THREE.Vector2() }, uJitterT: { value: 0 },
+				uSteps: { value: this.volSteps }
 			},
 			vertexShader: VERT, fragmentShader: VOL_FRAG, depthTest: false, depthWrite: false
 		} );
@@ -269,7 +301,9 @@ export class Pipeline {
 				tColor: { value: this.rtComp.texture }, toneMappingExposure: { value: 1 }, uTime: { value: 0 },
 				uVignette: { value: 0.32 }, uGrain: { value: 0.012 }, uSat: { value: 1.06 }, uWarm: { value: 0.03 },
 				uCA: { value: 0.006 }, uRes: { value: new THREE.Vector2() },
-				uLookPow: { value: 1.22 }, uLookSat: { value: 1.25 }, uLift: { value: 0.0 }
+				uLookPow: { value: 1.22 }, uLookSat: { value: 1.25 }, uLift: { value: 0.0 },
+				uSrcTexel: { value: new THREE.Vector2() }, uSharp: { value: 0 },
+				tFreeze: { value: null }, uFreeze: { value: 0 }
 			},
 			vertexShader: VERT, fragmentShader: FINAL_FRAG, depthTest: false, depthWrite: false
 		} );
@@ -285,21 +319,34 @@ export class Pipeline {
 		} );
 		this.quad = new FullScreenQuad( this.volMat );
 		this.bloom = new UnrealBloomPass( new THREE.Vector2( 256, 256 ), 0.2, 0.42, 6.0 );
+		this._clear = new THREE.Color();
+		// a 1x1 stand-in for the snapshot so the final shader always has a valid sampler
+		this.blank = new THREE.DataTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1 );
+		this.blank.needsUpdate = true;
+		this.finalMat.uniforms.tFreeze.value = this.blank;
 
 	}
 
-	setQuality( { msaa = 4, volSteps = 40, volScale = 0.5, bloom = true, vol = true } ) {
+	// Changes that never recompile a shader: the step count is a uniform, MSAA is
+	// a render-target setting and the volumetric scale only resizes two small
+	// targets.
+	setQuality( { msaa = this.msaa, volSteps = this.volSteps, volScale = this.volScale, bloom = this.half, vol = true } ) {
 
-		this.msaa = msaa;
-		this.rtScene.samples = msaa;
+		const sizeChanged = volScale !== this.volScale;
+		if ( msaa !== this.msaa ) {
+
+			this.msaa = msaa;
+			this.rtScene.samples = msaa;
+			this.rtScene.dispose();
+
+		}
+
 		this.volSteps = volSteps;
-		this.volMat.defines.STEPS = volSteps;
-		this.volMat.needsUpdate = true;
+		this.volMat.uniforms.uSteps.value = volSteps;
 		this.volScale = volScale;
-		this.bloomOn = bloom;
+		this.bloomOn = bloom && this.half;
 		this.volOn = vol;
-		this.rtScene.dispose();
-		this.setSize( this.w, this.h );
+		if ( sizeChanged ) this.setSize( this.w, this.h );
 
 	}
 
@@ -316,7 +363,27 @@ export class Pipeline {
 		this.compMat.uniforms.uLowRes.value.set( vw, vh );
 		this.blurMat.uniforms.uTexel.value.set( 1 / vw, 1 / vh );
 		this.volMat.uniforms.uRes.value.set( vw, vh );
+		this.finalMat.uniforms.uSrcTexel.value.set( 1 / w, 1 / h );
+		this.updateSharpen();
+
+	}
+
+	// The canvas size. The final grade (grain, vignette) runs at this size, so the
+	// look stays the same when the internal resolution adapts.
+	setOutputSize( w, h ) {
+
+		this.ow = w; this.oh = h;
 		this.finalMat.uniforms.uRes.value.set( w, h );
+		for ( const rt of this.rtFreeze ) if ( rt ) rt.setSize( w, h );
+		this.updateSharpen();
+
+	}
+
+	updateSharpen() {
+
+		// no sharpening at full resolution; up to 0.5 as the scene drops below it
+		const r = Math.min( this.w / Math.max( 1, this.ow ), this.h / Math.max( 1, this.oh ) );
+		this.finalMat.uniforms.uSharp.value = r >= 0.97 ? 0 : Math.min( 0.5, ( 1 - r ) * 1.2 );
 
 	}
 
@@ -331,9 +398,9 @@ export class Pipeline {
 
 	}
 
-	render( time ) {
+	render( time, { shadows = true } = {} ) {
 
-		this.renderHDR( time );
+		this.renderHDR( time, { shadows } );
 		this.post( time, this.rtComp );
 
 	}
@@ -345,9 +412,28 @@ export class Pipeline {
 		const shadowsOn = r.shadowMap.enabled;
 		if ( shadows ) r.shadowMap.needsUpdate = true;
 
+		// The lagoon reflection is rendered here, at the top level, instead of from
+		// inside the main pass (the Reflector's onBeforeRender). three keeps one
+		// lights state per nesting depth, so a nested pass made every lit material
+		// switch lights-state versions twice per frame and re-resolve its program
+		// (CPU time and garbage on every frame). Same frustum test as three's.
+		const refl = this.reflector;
+		let reflRender = null;
+		if ( refl && refl.visible ) {
+
+			cam.updateMatrixWorld();
+			_pv.multiplyMatrices( cam.projectionMatrix, cam.matrixWorldInverse );
+			_frustum.setFromProjectionMatrix( _pv, cam.coordinateSystem );
+			if ( _frustum.intersectsObject( refl ) ) refl.onBeforeRender( r, this.scene, cam );
+			reflRender = refl.onBeforeRender;
+			refl.onBeforeRender = NOOP;
+
+		}
+
 		r.setRenderTarget( this.rtScene );
 		r.clear();
 		r.render( this.scene, cam );
+		if ( reflRender ) refl.onBeforeRender = reflRender;
 
 		const near = cam.near, far = cam.far;
 		if ( this.volOn ) {
@@ -397,17 +483,18 @@ export class Pipeline {
 		const r = this.renderer;
 		if ( ! this.rtAccum ) {
 
-			this.rtAccum = new THREE.WebGLRenderTarget( this.w, this.h, { type: THREE.HalfFloatType, depthBuffer: false } );
+			this.rtAccum = new THREE.WebGLRenderTarget( this.w, this.h, { type: this.type, depthBuffer: false } );
 
 		}
 
 		r.setRenderTarget( this.rtAccum );
 		if ( first ) {
 
-			const cc = r.getClearColor( new THREE.Color() ), ca = r.getClearAlpha();
+			const ca = r.getClearAlpha();
+			r.getClearColor( this._clear );
 			r.setClearColor( 0x000000, 0 );
 			r.clear( true, false, false );
-			r.setClearColor( cc, ca );
+			r.setClearColor( this._clear, ca );
 
 		}
 
@@ -421,17 +508,68 @@ export class Pipeline {
 
 	}
 
-	// bloom, grade, grain and output to the canvas
-	post( time, src ) {
+	// bloom, grade, grain and output to the canvas (or to a snapshot target)
+	post( time, src, target = null ) {
 
 		const r = this.renderer;
-		if ( this.bloomOn ) this.bloom.render( r, null, src, 0, false );
+		if ( this.bloomOn && target === null ) this.bloom.render( r, null, src, 0, false );
 
 		this.finalMat.uniforms.tColor.value = src.texture;
 		this.finalMat.uniforms.uTime.value = time;
 		this.quad.material = this.finalMat;
-		r.setRenderTarget( null );
+		r.setRenderTarget( target );
 		this.quad.render( r );
+
+	}
+
+	// Keep what is on screen now (the last frame, including a dissolve in
+	// progress) so the next perspective can dissolve from it. rtComp still holds
+	// the last frame with its bloom, so this is a single cheap pass.
+	snapshot( time ) {
+
+		const i = this.freezeIdx ^ 1;
+		if ( ! this.rtFreeze[ i ] ) {
+
+			this.rtFreeze[ i ] = new THREE.WebGLRenderTarget( this.ow, this.oh, { type: THREE.UnsignedByteType, depthBuffer: false } );
+
+		}
+
+		const u = this.finalMat.uniforms;
+		if ( u.uFreeze.value <= 0 ) u.tFreeze.value = this.blank;
+		this.post( time, this.rtComp, this.rtFreeze[ i ] );
+		this.freezeIdx = i;
+		u.tFreeze.value = this.rtFreeze[ i ].texture;
+		u.uFreeze.value = 1;
+
+	}
+
+	setFreeze( k ) {
+
+		const u = this.finalMat.uniforms;
+		u.uFreeze.value = k;
+		if ( k <= 0 ) u.tFreeze.value = this.blank;
+
+	}
+
+	// Memory held by the resolution-dependent targets (bytes), for the budget
+	bytes() {
+
+		const c = this.half ? 8 : 4;
+		const px = this.w * this.h;
+		const s = this.msaa;
+		let n = px * ( c + 4 ) + ( s > 0 ? px * s * ( c + 4 ) : 0 ) + px * c;
+		n += 2 * this.rtVol.width * this.rtVol.height * c;
+		n += px * c * ( 0.25 + 2 / 3 );
+		for ( const rt of this.rtFreeze ) if ( rt ) n += rt.width * rt.height * 4;
+		return n;
+
+	}
+
+	// release the GPU-side targets (they are recreated on the next render)
+	disposeTargets() {
+
+		for ( const rt of [ this.rtScene, this.rtVol, this.rtVol2, this.rtComp, this.rtAccum, ...this.rtFreeze ] ) if ( rt ) rt.dispose();
+		this.setFreeze( 0 );
 
 	}
 
