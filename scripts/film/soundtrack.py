@@ -332,6 +332,30 @@ for c in range(2):
     hi = filt(nz, 'band', (1200.0, 6000.0))
     rush[c] = (lo * 0.7 + hi * rush_env * 0.6) * rush_env * 0.32
 amb += rush
+# the instant the camera passes through the glass: a swoosh that builds into that very
+# frame, brightening as it comes, and opens out wide as the hall's sound falls away
+cross = [fi for fi in range(1, nF) if c_inside[fi - 1] > 0.5 >= c_inside[fi] and D['track'][fi]['T'] > fw['start']]
+if cross:
+    tc = cross[0] / FPS
+    L0, L1 = 1.1, 0.9                       # build-up before, release after
+    n0, n1 = int(L0 * SR), int(L1 * SR)
+    tt = (np.arange(n0 + n1) - n0) / SR     # seconds relative to the crossing
+    env_s = np.where(tt < 0, np.exp(-(tt / 0.42) ** 2), np.exp(-(tt / 0.16) ** 2) * 0.85 + 0.15 * np.exp(-tt / 0.5))
+    bright = np.clip(1 + tt / L0, 0, 1) ** 2 * (tt < 0) + (tt >= 0) * np.exp(-tt / 0.25)
+    sw = np.zeros((2, n0 + n1), F32)
+    for c in range(2):
+        nz = pink(n0 + n1)
+        lo_b = filt(nz, 'band', (250.0, 1400.0))
+        hi_b = filt(nz, 'band', (1400.0, 7000.0))
+        sw[c] = (lo_b * (1 - 0.6 * bright) + hi_b * bright * 1.3) * env_s
+    width = np.clip(tt / 0.3, 0, 1)         # opens from centre to wide after the pass
+    mid, side = (sw[0] + sw[1]) / 2, (sw[0] - sw[1]) / 2
+    sw = np.stack([mid + side * (0.3 + 0.7 * width), mid - side * (0.3 + 0.7 * width)]).astype(F32)
+    # a soft glassy ring as the pane goes by
+    ring = sum(np.sin(2 * np.pi * f0 * np.maximum(tt, 0)) * np.exp(-np.maximum(tt, 0) / 0.9) * (tt >= 0) for f0 in (2093.0, 3136.0, 4186.0))
+    sw += np.stack([ring, ring]).astype(F32) * 0.012
+    place(amb, sw * 0.5, tc - L0)
+    print(f'glass crossing at {tc:.2f} s')
 
 
 def bird_call(kind):
