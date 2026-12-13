@@ -123,6 +123,9 @@ uniform vec3 uSunDirW;
 uniform vec3 uSunColor;
 uniform vec3 uAmbient;
 uniform float uNight;
+uniform float uShutter;  // exposure time in seconds (offline film rendering); 0 = instantaneous
+uniform int uMB;         // samples across the exposure
+uniform float uWaterOfs; // centre of this sub-frame's water exposure, relative to uTime
 varying vec2 vUv;
 varying float vFall;
 varying vec3 vN;
@@ -132,29 +135,15 @@ void main() {
 	float ang = vUv.x * 6.2831853;
 	vec2 ring = vec2( cos( ang ), sin( ang ) );
 	float s = vUv.y;                                  // metres along the fall
-	float fl = s - uTime * uSpeed + uPhase * 7.0;     // coordinate travelling with the water
 	// broad fingers that the falling sheet splits into
 	float fing = vnoise3( vec3( ring * 1.8, s * 0.12 + uPhase ) );
 	float fing2 = vnoise3( vec3( ring * 4.2, s * 0.22 ) + 5.0 );
-	// clumps of water travelling down with the flow
-	float pk = vnoise3( vec3( ring * 3.5, fl * 1.5 ) + 11.0 );
-	float pk2 = vnoise3( vec3( ring * 8.0, fl * 3.2 ) + 23.0 );
-	// medium streaks that move with the water
-	float stk = vnoise3( vec3( ring * 6.0, fl * 0.9 ) + 41.0 );
-	float body = fing * 0.27 + fing2 * 0.15 + pk * 0.23 + pk2 * 0.11 + stk * 0.24;
-	// fine aerated texture
-	float fine = vnoise3( vec3( ring * 17.0, fl * 5.0 ) + 31.0 );
 	// a smooth, coherent sheet at the lip that breaks up as it falls
 	float cohere = 1.0 - smoothstep( 0.0, 0.2, vFall );
 	float thr = mix( 0.4, 0.55, uSheath ) + vFall * 0.05 - cohere * 0.3;
-	float dens = smoothstep( thr - 0.1, thr + 0.14, body + ( fine - 0.5 ) * mix( 0.12, 0.22, vFall ) );
-	dens = mix( dens, 0.85, cohere * ( 1.0 - uSheath ) );
-	dens *= uDensity;
 	vec3 V = normalize( cameraPosition - vWP );
 	vec3 N = normalize( vN );
 	float facing = abs( dot( N, V ) );
-	// frayed silhouette: only the densest water reaches the edges
-	dens *= smoothstep( 0.0, 0.45, facing + ( body - 0.5 ) * 0.9 + cohere * 0.4 );
 	float edge = pow( 1.0 - facing, 1.5 );
 	float top = smoothstep( 0.0, 0.35, s );
 	float bottom = 1.0 - smoothstep( 0.9, 1.0, vFall );
@@ -163,20 +152,44 @@ void main() {
 	float fwd = pow( max( dot( - V, uSunDirW ), 0.0 ), 6.0 );
 	vec3 light = uAmbient * 2.1 + uSunColor * ( 0.06 + 0.12 * sunN + 0.5 * fwd );
 	light = mix( light, vec3( dot( light, vec3( 0.3, 0.59, 0.11 ) ) ), 0.35 );
-	vec3 base = mix( vec3( 0.6, 0.76, 0.78 ), vec3( 1.0 ), clamp( smoothstep( 0.0, 0.45, vFall ) * 0.65 + dens * 0.35, 0.0, 1.0 ) );
-	vec3 col = base * light * ( 0.74 + 0.28 * body + 0.2 * stk + 0.1 * fine );
-	// glassy highlight on the smooth lip
-	col += uSunColor * 0.12 * cohere * pow( max( dot( reflect( - V, N ), uSunDirW ), 0.0 ), 24.0 );
-	col += vec3( 0.45, 0.95, 0.85 ) * uNight * 0.5 * ( 0.35 + 0.65 * vFall ) * ( 0.6 + 0.4 * body );
-	// round droplets shed from the falling water
-	vec2 dg = vec2( vUv.x * 64.0, fl * 5.0 );
-	vec2 dc = floor( dg );
-	vec2 df = fract( dg ) - 0.5 - ( hash22( dc ) - 0.5 ) * 0.5;
-	float drop = step( 0.9, hash12( dc + 7.0 ) ) * ( 1.0 - smoothstep( 0.08, 0.2, length( df * vec2( 1.0, 0.55 ) ) ) ) * smoothstep( 0.25, 0.6, vFall );
-	float a = dens * ( 0.5 + 0.38 * edge ) * top * bottom;
-	a = max( a, drop * 0.7 * bottom );
-	col = mix( col, light * 1.15, drop );
-	gl_FragColor = vec4( col, a );
+	float glint = 0.12 * cohere * pow( max( dot( reflect( - V, N ), uSunDirW ), 0.0 ), 24.0 );
+	// integrate the moving water over the exposure (motion blur along the flow)
+	vec3 accC = vec3( 0.0 ); float accA = 0.0;
+	int nS = max( uMB, 1 );
+	for ( int k = 0; k < 32; k ++ ) {
+		if ( k >= nS ) break;
+		float tk = uTime + uWaterOfs - uShutter * ( ( float( k ) + 0.5 ) / float( nS ) - 0.5 );
+		float fl = s - tk * uSpeed + uPhase * 7.0;     // coordinate travelling with the water
+		// clumps of water travelling down with the flow
+		float pk = vnoise3( vec3( ring * 3.5, fl * 1.5 ) + 11.0 );
+		float pk2 = vnoise3( vec3( ring * 8.0, fl * 3.2 ) + 23.0 );
+		// medium streaks that move with the water
+		float stk = vnoise3( vec3( ring * 6.0, fl * 0.9 ) + 41.0 );
+		float body = fing * 0.27 + fing2 * 0.15 + pk * 0.23 + pk2 * 0.11 + stk * 0.24;
+		// fine aerated texture
+		float fine = vnoise3( vec3( ring * 17.0, fl * 5.0 ) + 31.0 );
+		float dens = smoothstep( thr - 0.1, thr + 0.14, body + ( fine - 0.5 ) * mix( 0.12, 0.22, vFall ) );
+		dens = mix( dens, 0.85, cohere * ( 1.0 - uSheath ) );
+		dens *= uDensity;
+		// frayed silhouette: only the densest water reaches the edges
+		dens *= smoothstep( 0.0, 0.45, facing + ( body - 0.5 ) * 0.9 + cohere * 0.4 );
+		vec3 base = mix( vec3( 0.6, 0.76, 0.78 ), vec3( 1.0 ), clamp( smoothstep( 0.0, 0.45, vFall ) * 0.65 + dens * 0.35, 0.0, 1.0 ) );
+		vec3 col = base * light * ( 0.74 + 0.28 * body + 0.2 * stk + 0.1 * fine );
+		// glassy highlight on the smooth lip
+		col += uSunColor * glint;
+		col += vec3( 0.45, 0.95, 0.85 ) * uNight * 0.5 * ( 0.35 + 0.65 * vFall ) * ( 0.6 + 0.4 * body );
+		// round droplets shed from the falling water
+		vec2 dg = vec2( vUv.x * 64.0, fl * 5.0 );
+		vec2 dc = floor( dg );
+		vec2 df = fract( dg ) - 0.5 - ( hash22( dc ) - 0.5 ) * 0.5;
+		float drop = step( 0.9, hash12( dc + 7.0 ) ) * ( 1.0 - smoothstep( 0.08, 0.2, length( df * vec2( 1.0, 0.55 ) ) ) ) * smoothstep( 0.25, 0.6, vFall );
+		float a = dens * ( 0.5 + 0.38 * edge ) * top * bottom;
+		a = max( a, drop * 0.7 * bottom );
+		col = mix( col, light * 1.15, drop );
+		accC += col * a; accA += a;
+	}
+	float a = accA / float( nS );
+	gl_FragColor = vec4( accC / max( accA, 1e-6 ), a );
 }
 `;
 
@@ -185,6 +198,7 @@ function makeFallMaterial( { speed = 7.5, density = 0.95, sheath = 0, phase = 0 
 	return new THREE.ShaderMaterial( {
 		uniforms: {
 			uTime: U.uTime, uSunDirW: U.uSunDirW, uSunColor: U.uSunColor, uAmbient: U.uAmbient, uNight: U.uNight,
+			uShutter: U.uShutter, uMB: U.uMB, uWaterOfs: U.uWaterOfs,
 			uSpeed: { value: speed }, uDensity: { value: density }, uSheath: { value: sheath }, uPhase: { value: phase }
 		},
 		vertexShader: FALL_VERT, fragmentShader: FALL_FRAG,

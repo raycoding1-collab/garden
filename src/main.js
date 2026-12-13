@@ -37,7 +37,9 @@ export const QUALITY = {
 	ultra: { label: 'Ultra', dpr: 1, maxDpr: 2, msaa: 4, shadow: 4096, volSteps: 64, volScale: 0.5, density: 1, terrainRes: 0.3 }
 };
 const params = new URLSearchParams( location.search );
-state.quality = QUALITY[ params.get( 'q' ) ] ? params.get( 'q' ) : ( isMobile ? 'low' : 'high' );
+// offline film mode (film.html): no real-time loop; frames are rendered on demand at exact times
+const FILM = window.__FILM === true;
+state.quality = QUALITY[ params.get( 'q' ) ] ? params.get( 'q' ) : ( FILM ? 'ultra' : ( isMobile ? 'low' : 'high' ) );
 if ( TIMES[ params.get( 't' ) ] ) state.time = params.get( 't' );
 
 // ---------------------------------------------------------------------------
@@ -489,10 +491,10 @@ canvas.addEventListener( 'wheel', () => {
 
 window.__app = {
 	renderer, scene, camera, controls, pipeline, sky, state, world, applyTime, TIMES, VIEWS, QUALITY, lerpPreset, foliageRegistry,
-	updateEnvironment, setTime, flyTo, startTour, stopTour, setQuality, capture
+	updateEnvironment, setTime, flyTo, startTour, stopTour, setQuality, capture, resize, U, heightAt
 };
 
-build().then( loop ).catch( e => {
+build().then( FILM ? () => {} : loop ).catch( e => {
 
 	console.error( e );
 	call( 'error', e );

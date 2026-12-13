@@ -30,6 +30,7 @@ uniform float uTime;
 uniform float uMaxDist;
 uniform float uHasShadow;
 uniform vec2 uRes;
+uniform float uJitterT;
 varying vec2 vUv;
 ${GLSL_NOISE}
 ${GLSL_ROOF}
@@ -60,7 +61,7 @@ void main() {
 	float L = length( rd ); rd /= L;
 	if ( depth >= 0.99999 ) L = uMaxDist;
 	L = min( L, uMaxDist );
-	float jitter = ign( gl_FragCoord.xy );
+	float jitter = fract( ign( gl_FragCoord.xy ) + uJitterT );
 	float dt = L / float( STEPS );
 	float mu = dot( rd, uSunDir );
 	float g = 0.5;
@@ -245,7 +246,7 @@ export class Pipeline {
 				uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
 				uSunDir: { value: new THREE.Vector3( 0, 1, 0 ) }, uSunColor: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() },
 				uDensity: { value: 0.009 }, uOutDensity: { value: 0.00045 }, uMist: { value: 0.05 }, uTime: { value: 0 },
-				uMaxDist: { value: 220 }, uHasShadow: { value: 0 }, uRes: { value: new THREE.Vector2() }
+				uMaxDist: { value: 220 }, uHasShadow: { value: 0 }, uRes: { value: new THREE.Vector2() }, uJitterT: { value: 0 }
 			},
 			vertexShader: VERT, fragmentShader: VOL_FRAG, depthTest: false, depthWrite: false
 		} );
@@ -271,6 +272,16 @@ export class Pipeline {
 				uLookPow: { value: 1.22 }, uLookSat: { value: 1.25 }, uLift: { value: 0.0 }
 			},
 			vertexShader: VERT, fragmentShader: FINAL_FRAG, depthTest: false, depthWrite: false
+		} );
+		// offline film rendering: sub-frames are averaged here (motion blur + anti-aliasing)
+		this.rtAccum = null;
+		this.accumMat = new THREE.ShaderMaterial( {
+			uniforms: { tSrc: { value: null }, uWeight: { value: 1 } },
+			vertexShader: VERT,
+			fragmentShader: 'uniform sampler2D tSrc; uniform float uWeight; varying vec2 vUv; void main() { gl_FragColor = texture2D( tSrc, vUv ) * uWeight; }',
+			depthTest: false, depthWrite: false, transparent: true,
+			blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+			blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor
 		} );
 		this.quad = new FullScreenQuad( this.volMat );
 		this.bloom = new UnrealBloomPass( new THREE.Vector2( 256, 256 ), 0.2, 0.42, 6.0 );
@@ -300,6 +311,7 @@ export class Pipeline {
 		this.rtVol.setSize( vw, vh );
 		this.rtVol2.setSize( vw, vh );
 		this.rtComp.setSize( w, h );
+		if ( this.rtAccum ) this.rtAccum.setSize( w, h );
 		this.bloom.setSize( w, h );
 		this.compMat.uniforms.uLowRes.value.set( vw, vh );
 		this.blurMat.uniforms.uTexel.value.set( 1 / vw, 1 / vh );
@@ -321,9 +333,17 @@ export class Pipeline {
 
 	render( time ) {
 
+		this.renderHDR( time );
+		this.post( time, this.rtComp );
+
+	}
+
+	// scene + volumetrics + composite, in linear HDR, into rtComp
+	renderHDR( time, { shadows = true } = {} ) {
+
 		const r = this.renderer, cam = this.camera;
 		const shadowsOn = r.shadowMap.enabled;
-		r.shadowMap.needsUpdate = true;
+		if ( shadows ) r.shadowMap.needsUpdate = true;
 
 		r.setRenderTarget( this.rtScene );
 		r.clear();
@@ -369,8 +389,45 @@ export class Pipeline {
 		r.setRenderTarget( this.rtComp );
 		this.quad.render( r );
 
-		if ( this.bloomOn ) this.bloom.render( r, null, this.rtComp, 0, false );
+	}
 
+	// add the current HDR frame into the accumulation buffer with a weight
+	accumulate( weight, first ) {
+
+		const r = this.renderer;
+		if ( ! this.rtAccum ) {
+
+			this.rtAccum = new THREE.WebGLRenderTarget( this.w, this.h, { type: THREE.HalfFloatType, depthBuffer: false } );
+
+		}
+
+		r.setRenderTarget( this.rtAccum );
+		if ( first ) {
+
+			const cc = r.getClearColor( new THREE.Color() ), ca = r.getClearAlpha();
+			r.setClearColor( 0x000000, 0 );
+			r.clear( true, false, false );
+			r.setClearColor( cc, ca );
+
+		}
+
+		this.accumMat.uniforms.tSrc.value = this.rtComp.texture;
+		this.accumMat.uniforms.uWeight.value = weight;
+		this.quad.material = this.accumMat;
+		const ac = r.autoClear;
+		r.autoClear = false; // add on top of the earlier sub-frames
+		this.quad.render( r );
+		r.autoClear = ac;
+
+	}
+
+	// bloom, grade, grain and output to the canvas
+	post( time, src ) {
+
+		const r = this.renderer;
+		if ( this.bloomOn ) this.bloom.render( r, null, src, 0, false );
+
+		this.finalMat.uniforms.tColor.value = src.texture;
 		this.finalMat.uniforms.uTime.value = time;
 		this.quad.material = this.finalMat;
 		r.setRenderTarget( null );

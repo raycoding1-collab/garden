@@ -3,6 +3,10 @@ import * as THREE from 'three';
 // Uniforms shared by every animated material in the scene.
 export const U = {
 	uTime: { value: 0 },
+	// offline film rendering: exposure time and sample count for fast-moving water
+	uShutter: { value: 0 },
+	uMB: { value: 1 },
+	uWaterOfs: { value: 0 },
 	uWindDir: { value: new THREE.Vector2( 0.82, 0.57 ) },
 	uWindStr: { value: 1 },
 	uNight: { value: 0 },
