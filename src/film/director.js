@@ -247,7 +247,7 @@ function probe( i, n = 24 ) {
 
 			rc.set( pz.p, d );
 			const h = rc.intersectObjects( targets, false )[ 0 ];
-			if ( h && h.distance < near.d ) near = { d: + h.distance.toFixed( 2 ), name: h.object.name || h.object.type };
+			if ( h && h.distance < near.d ) near = { d: + h.distance.toFixed( 2 ), name: h.object.name || h.object.type, at: h.point.toArray().map( v => + v.toFixed( 2 ) ), parent: h.object.parent && h.object.parent.name };
 
 		}
 
